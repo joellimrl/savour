@@ -27,10 +27,14 @@ jobs:
         env:
           VITE_SYNC_URL: ${{ vars.VITE_SYNC_URL || secrets.VITE_SYNC_URL }}
         run: |
-          if [[ "$VITE_SYNC_URL" != https://*/savour ]]; then
-            echo "::error::Configure VITE_SYNC_URL before publishing."
-            exit 1
+          if [[ -z "$VITE_SYNC_URL" ]]; then
+            config="$(mktemp)"
+            curl -fsS --max-time 20 --retry 3 https://joellimrl.github.io/data/savour.json -o "$config"
+            echo "81a181ea90e437ce470af06acf513f914b636b32fe77ea4453857a76bc12244b  $config" | sha256sum -c -
+            VITE_SYNC_URL="$(jq -er '.syncUrl' "$config")"
+            export VITE_SYNC_URL
           fi
+          [[ "$VITE_SYNC_URL" == https://*/savour ]]
           npm run build
       - uses: actions/upload-pages-artifact@v4
         with:

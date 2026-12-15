@@ -20,13 +20,17 @@ test("pair, save, reload, resolve a conflict and disconnect", async ({
   // Isolate the test double from the production host, even if routing is disabled.
   await context.addInitScript(() => {
     const nativeFetch = window.fetch.bind(window);
-    window.fetch = (url, options) =>
-      nativeFetch(
+    window.fetch = async (url, options) => {
+      if (url === "/data/savour.json") {
+        return Response.json({ syncUrl: "https://sync.invalid/savour" });
+      }
+      return nativeFetch(
         typeof url === "string"
           ? url.replace(/^https:\/\/[^/]+\/savour\//, "/mock/savour/")
           : url,
         options,
       );
+    };
   });
   await context.route("**/mock/savour/**", async (route) => {
     if (offline) return route.abort();

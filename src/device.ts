@@ -1,9 +1,22 @@
 import { createStore, get, set, del, update } from "idb-keyval";
 import type { Book } from "./model";
 
-const api = (
-  import.meta.env.VITE_SYNC_URL || "https://sync.invalid/savour"
-).replace(/\/+$/, "");
+let syncUrl: string | undefined = import.meta.env.VITE_SYNC_URL;
+async function endpoint() {
+  if (syncUrl) return syncUrl.replace(/\/+$/, "");
+  const response = await fetch("/data/savour.json", {
+    credentials: "omit",
+    redirect: "error",
+    integrity: "sha256-gaGB6pDkN85HCvBqz1E/kUtjazL+d+pEU4V6drwSJEs=",
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw Error("Sync is unavailable on this site.");
+  const config = await response.json();
+  if (!/^https:\/\/[a-z0-9.-]+\/savour$/.test(config.syncUrl))
+    throw Error("Invalid sync configuration.");
+  syncUrl = config.syncUrl as string;
+  return syncUrl;
+}
 const store = createStore("savour-devices-v1", "connections");
 type Identity = { privateKey: CryptoKey; publicKey: JsonWebKey };
 export type Connection = Identity & {
@@ -63,7 +76,7 @@ async function request<T>(
     Authorization: "SavourDevice " + stamp + "." + nonce + "." + sig,
   };
   if (body) headers["Content-Type"] = "application/json";
-  const res = await fetch(api + "/" + path, {
+  const res = await fetch((await endpoint()) + "/" + path, {
     method,
     headers,
     body: JSON.stringify(body),
