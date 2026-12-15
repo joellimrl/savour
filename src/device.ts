@@ -43,6 +43,7 @@ async function request<T>(
   method: string,
   path: string,
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
   const stamp = Date.now(),
     nonce = crypto.randomUUID();
@@ -84,9 +85,25 @@ async function request<T>(
     credentials: "omit",
     redirect: "error",
     referrerPolicy: "no-referrer",
-    signal: AbortSignal.timeout(15000),
+    signal: signal ?? AbortSignal.timeout(15000),
   });
   if (!res.ok) {
+    if (path === "import") {
+      const messages: Record<number, string> = {
+        400: "Paste one Instagram or Xiaohongshu post link.",
+        401: "Pair this browser again with a new setup key.",
+        403: "This connection needs import access. Disconnect and pair again with a new setup key.",
+        404: "Link imports are not available on this server yet.",
+        409: "Please try importing this link again.",
+        422: "No recipe found. Check that the post is public, or use Paste text.",
+        429: "An import is running or the limit was reached. Try again in a minute.",
+      };
+      throw new SyncError(
+        res.status,
+        messages[res.status] ??
+          "Couldn’t reach the post. Try again or use Paste text.",
+      );
+    }
     const errors: Record<number, string> = {
       400: "Check the size and format of the cookbook and your device clock.",
       401: "The setup key expired or was revoked. Request a new setup key.",
@@ -138,3 +155,25 @@ export const readRemote = (c: Connection) =>
   request<Snapshot>(c, "GET", "book");
 export const saveRemote = (c: Connection, data: Book, revision: number) =>
   request<{ revision: number }>(c, "PUT", "book", { data, revision });
+
+export type ImportedRecipe = {
+  title: string;
+  ingredients: string[];
+  steps: string[];
+  source: string;
+  caption: string;
+  videoText: boolean;
+  frameText?: string;
+};
+export async function importRecipe(url: string, signal: AbortSignal) {
+  const device = await loadConnection();
+  if (!device)
+    throw new SyncError(401, "Pair this browser before importing a link.");
+  return request<ImportedRecipe>(
+    device,
+    "POST",
+    "import",
+    { url },
+    AbortSignal.any([signal, AbortSignal.timeout(65000)]),
+  );
+}

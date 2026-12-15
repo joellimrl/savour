@@ -873,3 +873,44 @@ summary {
     width: 15px;
   }
 }
+
+.post-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+  color: var(--green);
+  text-underline-offset: 3px;
+  font-size: 14px;
+  min-height: 36px;
+}
+.post-link svg {
+  width: 16px;
+  height: 16px;
+}
+.import-note {
+  background: var(--light);
+  border-radius: 16px;
+  padding: 16px;
+  font-size: 14px;
+}
+.import-note p,
+.import-note summary {
+  margin: 6px 0 0;
+}
+.import-note details p {
+  white-space: pre-line;
+  max-height: 200px;
+  overflow: auto;
+  margin-bottom: 8px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reading-post {
+    animation: spin-post 1.2s linear infinite;
+  }
+}
+@keyframes spin-post {
+  to {
+    transform: rotate(360deg);
+  }
+}

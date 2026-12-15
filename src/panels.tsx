@@ -1,3 +1,5 @@
+import { LinkImport, ImportReview, PostLink } from "./LinkImport";
+import type { ImportedRecipe } from "./device";
 import { useRef, useEffect, useState, type ReactNode } from "react";
 import {
   X,
@@ -203,6 +205,7 @@ export function Detail({
             Add to shopping list
           </button>
         </div>
+        <PostLink source={r.source} />
         <h3>Ingredients</h3>
         {ingredients.map((i, j) => (
           <label className="ingredient" key={j}>
@@ -237,7 +240,8 @@ export function Editor({
   recipe: Recipe | null;
   save: (r: Recipe) => void;
 }) {
-  const [paste, setPaste] = useState(false),
+  const [mode, setMode] = useState<"write" | "paste" | "link">("write"),
+    [post, setPost] = useState<ImportedRecipe | null>(null),
     [text, setText] = useState(""),
     [error, setError] = useState("");
   const [draft, setDraft] = useState({
@@ -245,14 +249,15 @@ export function Editor({
     ingredients: r?.ingredients.join("\n") ?? "",
     steps: r?.steps.join("\n") ?? "",
   });
-  function review() {
-    const parsed = parseRecipe(text);
+  function review(imported?: ImportedRecipe) {
+    const parsed = imported ?? parseRecipe(text);
+    setPost(imported ?? null);
     setDraft({
       title: parsed.title,
       ingredients: parsed.ingredients.join("\n"),
       steps: parsed.steps.join("\n"),
     });
-    setPaste(false);
+    setMode("write");
     setError("");
   }
   return (
@@ -262,21 +267,29 @@ export function Editor({
         <div className="actions modes">
           <button
             className="secondary"
-            aria-pressed={!paste}
-            onClick={() => setPaste(false)}
+            aria-pressed={mode === "write"}
+            onClick={() => setMode("write")}
           >
             Write recipe
           </button>
           <button
             className="secondary"
-            aria-pressed={paste}
-            onClick={() => setPaste(true)}
+            aria-pressed={mode === "paste"}
+            onClick={() => setMode("paste")}
           >
             Paste text
           </button>
+          <button
+            className="secondary"
+            aria-pressed={mode === "link"}
+            onClick={() => setMode("link")}
+          >
+            Link
+          </button>
         </div>
       )}
-      {paste ? (
+      {mode === "link" && <LinkImport review={review} />}
+      {mode === "paste" ? (
         <>
           <label>
             Recipe text
@@ -295,7 +308,7 @@ export function Editor({
           </p>
           <button
             className="primary full"
-            onClick={review}
+            onClick={() => review()}
             disabled={!text.trim()}
           >
             Review recipe
@@ -303,7 +316,8 @@ export function Editor({
         </>
       ) : null}
       <form
-        hidden={paste}
+        key={post?.source ?? "manual"}
+        hidden={mode !== "write"}
         onSubmit={(e) => {
           e.preventDefault();
           const data = new FormData(e.currentTarget);
@@ -313,7 +327,20 @@ export function Editor({
             setError("Include a title, an ingredient and a step.");
             return;
           }
+          if (
+            [ingredients, steps].some(
+              (list) =>
+                list.length > 500 || list.some((line) => line.length > 4000),
+            )
+          ) {
+            setError(
+              "Use up to 500 lines per field and 4,000 characters per line.",
+            );
+            return;
+          }
+          const source = r?.source ?? post?.source;
           save({
+            ...(source ? { source } : {}),
             title: draft.title.trim(),
             ingredients,
             steps,
@@ -324,6 +351,7 @@ export function Editor({
           });
         }}
       >
+        {post && <ImportReview post={post} />}
         <label>
           Recipe name
           <input
@@ -350,7 +378,7 @@ export function Editor({
               min="1"
               max="9999"
               required
-              defaultValue={r?.minutes ?? 20}
+              defaultValue={post ? "" : (r?.minutes ?? 20)}
             />
           </label>
           <label>
@@ -361,7 +389,7 @@ export function Editor({
               min="1"
               max="100"
               required
-              defaultValue={r?.servings ?? 2}
+              defaultValue={post ? "" : (r?.servings ?? 2)}
             />
           </label>
         </div>
