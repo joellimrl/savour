@@ -1,0 +1,127 @@
+import { createStore, get, set, del, update } from "idb-keyval";
+import type { Book } from "./model";
+
+const api = (
+  import.meta.env.VITE_SYNC_URL || "https://sync.invalid/savour"
+).replace(/\/+$/, "");
+const store = createStore("savour-devices-v1", "connections");
+type Identity = { privateKey: CryptoKey; publicKey: JsonWebKey };
+export type Connection = Identity & {
+  name: string;
+  key: string;
+  id: string;
+  revision: number;
+  base: string;
+};
+export type Snapshot = { revision: number; data: Book | null };
+export const loadConnection = () => get<Connection>("current", store);
+export const remember = (c: Connection) => set("current", c, store);
+export const forget = () => del("current", store);
+export class SyncError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+const encode = (s: string) => new TextEncoder().encode(s);
+async function request<T>(
+  c: Connection,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const stamp = Date.now(),
+    nonce = crypto.randomUUID();
+  const bytes = await crypto.subtle.digest(
+    "SHA-256",
+    encode(JSON.stringify(body ?? null)),
+  );
+  const digest = Array.from(new Uint8Array(bytes), (v) =>
+    v.toString(16).padStart(2, "0"),
+  ).join("");
+  const payload = JSON.stringify([
+    "savour-device-v1",
+    c.id,
+    method,
+    "/savour/" + path,
+    stamp,
+    nonce,
+    digest,
+  ]);
+  const signature = await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" },
+    c.privateKey,
+    encode(payload),
+  );
+  const sig = btoa(String.fromCharCode(...new Uint8Array(signature)))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
+  const headers: Record<string, string> = {
+    "X-Auth": c.key,
+    Authorization: "SavourDevice " + stamp + "." + nonce + "." + sig,
+  };
+  if (body) headers["Content-Type"] = "application/json";
+  const res = await fetch(api + "/" + path, {
+    method,
+    headers,
+    body: JSON.stringify(body),
+    cache: "no-store",
+    credentials: "omit",
+    redirect: "error",
+    referrerPolicy: "no-referrer",
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) {
+    const errors: Record<number, string> = {
+      400: "Check the size and format of the cookbook and your device clock.",
+      401: "The setup key expired or was revoked. Request a new setup key.",
+      403: "This key cannot connect this browser. Request a new setup key.",
+      409: "Another device made a change. Sync again to review it.",
+      413: "The cookbook is too large to sync.",
+      429: "Too many requests. Try again in a minute.",
+    };
+    throw new SyncError(
+      res.status,
+      errors[res.status] || "Sync is unavailable. Try again later.",
+    );
+  }
+  return res.json();
+}
+export async function pair(key: string, name: string, base: string) {
+  if (!window.isSecureContext || !crypto.subtle)
+    throw Error("Open Savour over HTTPS to pair a browser.");
+  const id = /^sb_([a-f0-9]{16})_[A-Za-z0-9_-]{43}$/.exec(key)?.[1];
+  if (!id) throw Error("Paste the complete setup key.");
+  const keys = await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["sign", "verify"],
+  );
+  const { kty, crv, x, y } = await crypto.subtle.exportKey(
+    "jwk",
+    keys.publicKey,
+  );
+  const candidate = {
+    privateKey: keys.privateKey,
+    publicKey: { kty, crv, x, y },
+  };
+  // Retain this identity if a pairing response gets lost after binding.
+  await update<Identity>(id, (old) => old ?? candidate, store);
+  const identity = await get<Identity>(id, store);
+  if (!identity) throw Error("Device storage is unavailable.");
+  const c: Connection = { ...identity, key, id, name, revision: 0, base };
+  const result = await request<{ keyId: string }>(c, "POST", "device", {
+    name,
+    publicKey: c.publicKey,
+  });
+  if (result.keyId !== id) throw Error("Device identity mismatch.");
+  await remember(c);
+  await del(id, store).catch(() => {});
+  return c;
+}
+export const readRemote = (c: Connection) =>
+  request<Snapshot>(c, "GET", "book");
+export const saveRemote = (c: Connection, data: Book, revision: number) =>
+  request<{ revision: number }>(c, "PUT", "book", { data, revision });

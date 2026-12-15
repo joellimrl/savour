@@ -1,0 +1,357 @@
+import { useEffect, useState, useRef } from "react";
+import {
+  Cloud,
+  CloudCheck,
+  CloudOff,
+  RefreshCw,
+  CloudAlert,
+} from "lucide-react";
+import type { Book } from "./model";
+import { Dialog } from "./panels";
+import {
+  forget,
+  loadConnection,
+  pair,
+  readRemote,
+  remember,
+  saveRemote,
+  SyncError,
+  type Connection,
+  type Snapshot,
+} from "./device";
+
+export const initialBook: Book = {
+  recipes: [],
+  favourites: ["ramen", "tacos", "cake"],
+  meals: [],
+  groceries: [],
+};
+const describe = (b: Book) =>
+  [
+    b.recipes.length + " personal recipes",
+    b.favourites.length + " favourites",
+    b.meals.length + " meals",
+    b.groceries.length + " items",
+  ].join(" · ");
+export function Sync({
+  book,
+  apply,
+}: {
+  book: Book;
+  apply: (b: Book) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [device, setDevice] = useState<Connection>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [conflict, setConflict] = useState<Snapshot>();
+  const [ready, setReady] = useState(false);
+  const current = useRef(book);
+  current.current = book;
+  const active = useRef(false);
+  const again = useRef(false);
+  const deviceRef = useRef<Connection | undefined>(undefined);
+  function connect(c?: Connection) {
+    deviceRef.current = c;
+    setDevice(c);
+  }
+  function fail(e: unknown) {
+    setError(
+      e instanceof SyncError
+        ? e.message
+        : e instanceof Error && e.constructor === Error
+          ? e.message
+          : "Could not connect. Check your network and browser storage. Your local changes are still here.",
+    );
+  }
+  async function run(task: () => Promise<void>) {
+    if (active.current) {
+      again.current = true;
+      return;
+    }
+    active.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await task();
+    } catch (e) {
+      fail(e);
+    } finally {
+      active.current = false;
+      setBusy(false);
+      if (again.current) {
+        again.current = false;
+        void refresh();
+      }
+    }
+  }
+  async function accept(
+    c: Connection,
+    data: Book,
+    revision: number,
+    replace = false,
+  ) {
+    const next = { ...c, revision, base: JSON.stringify(data) };
+    const before = current.current;
+    await remember(next);
+    connect(next);
+    if (replace) {
+      if (current.current !== before) {
+        setConflict({ revision, data });
+        return;
+      }
+      current.current = data;
+      apply(data);
+    }
+    setConflict(undefined);
+  }
+  async function push(c: Connection, revision: number) {
+    const local = current.current;
+    try {
+      const result = await saveRemote(c, local, revision);
+      await accept(c, local, result.revision);
+    } catch (e) {
+      if (e instanceof SyncError && e.status === 409) {
+        const updated = await readRemote(c);
+        if (updated.data) {
+          setConflict(updated);
+          return;
+        }
+      }
+      throw e;
+    }
+  }
+  async function reconcile(c: Connection) {
+    const remote = await readRemote(c);
+    const local = JSON.stringify(current.current);
+    if (remote.data) {
+      const content = JSON.stringify(remote.data);
+      if (local === content) return accept(c, current.current, remote.revision);
+      if (local === c.base)
+        return accept(c, remote.data, remote.revision, true);
+      if (remote.revision !== c.revision || content !== c.base) {
+        setConflict(remote);
+        return;
+      }
+    }
+    await push(c, remote.revision);
+  }
+  function refresh() {
+    const c = deviceRef.current;
+    if (c) void run(() => reconcile(c));
+  }
+  useEffect(() => {
+    let live = true;
+    loadConnection()
+      .then((c) => {
+        if (!live) return;
+        connect(c);
+        setReady(true);
+        if (c) refresh();
+      })
+      .catch(() => {
+        if (live) {
+          setReady(true);
+          setError("Enable browser storage to use sync.");
+        }
+      });
+    const resume = () => {
+      if (!document.hidden) refresh();
+    };
+    window.addEventListener("online", resume);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      live = false;
+      window.removeEventListener("online", resume);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, []);
+  useEffect(() => {
+    if (
+      !deviceRef.current ||
+      conflict ||
+      JSON.stringify(book) === deviceRef.current.base
+    )
+      return;
+    const timer = setTimeout(refresh, 700);
+    return () => clearTimeout(timer);
+  }, [book]);
+  const pending = device && JSON.stringify(book) !== device.base;
+  const title = busy
+    ? "Syncing"
+    : error
+      ? "Sync paused"
+      : conflict
+        ? "Review changes"
+        : device
+          ? pending
+            ? "Changes pending"
+            : "Synced"
+          : "Connect a device";
+  const Icon = busy
+    ? RefreshCw
+    : error
+      ? CloudOff
+      : conflict
+        ? CloudAlert
+        : device && !pending
+          ? CloudCheck
+          : Cloud;
+  return (
+    <>
+      <button
+        aria-label="Cookbook sync"
+        className={"sync-button " + (error || conflict ? "attention" : "")}
+        title={title}
+        onClick={() => setOpen(true)}
+      >
+        <Icon />
+      </button>
+      {open && (
+        <Dialog close={() => setOpen(false)}>
+          <div className="pad sync-panel">
+            <h2 id="panel-title">Cookbook sync</h2>
+            {device ? (
+              <>
+                <p>
+                  <strong>{device.name}</strong> · {title}
+                </p>
+                {conflict?.data ? (
+                  <>
+                    <h3>Two versions of your cookbook</h3>
+                    <p>
+                      Choose which version to keep on all devices. This replaces
+                      the other copy.
+                    </p>
+                    <p>
+                      <strong>This device</strong>
+                      <br />
+                      {describe(book)}
+                    </p>
+                    <p>
+                      <strong>Cloud</strong>
+                      <br />
+                      {describe(conflict.data)}
+                    </p>
+                    <div className="actions">
+                      <button
+                        className="secondary"
+                        disabled={busy}
+                        onClick={() =>
+                          run(() => push(device, conflict.revision))
+                        }
+                      >
+                        Use this device
+                      </button>
+                      <button
+                        className="primary"
+                        disabled={busy}
+                        onClick={() =>
+                          run(() =>
+                            accept(
+                              device,
+                              conflict.data!,
+                              conflict.revision,
+                              true,
+                            ),
+                          )
+                        }
+                      >
+                        Use cloud version
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      Recipes, favourites, planned meals and shopping items sync
+                      after changes and when you return to Savour.
+                    </p>
+                    <button
+                      className="primary full"
+                      disabled={busy}
+                      onClick={refresh}
+                    >
+                      Sync now
+                    </button>
+                  </>
+                )}
+                <p>
+                  Disconnecting keeps this local copy. Contact the cookbook
+                  owner to revoke access.
+                </p>
+                <button
+                  className="secondary full"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await forget();
+                      connect();
+                      setConflict(undefined);
+                    })
+                  }
+                >
+                  Disconnect device
+                </button>
+              </>
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const form = new FormData(e.currentTarget);
+                  void run(async () => {
+                    const c = await pair(
+                      String(form.get("key")).trim(),
+                      String(form.get("name")).trim(),
+                      JSON.stringify(initialBook),
+                    );
+                    connect(c);
+                    await reconcile(c);
+                  });
+                }}
+              >
+                <p>
+                  Enter the setup key from the cookbook owner within 15 minutes.
+                  Each browser needs its own key.
+                </p>
+                <label>
+                  Device name
+                  <input
+                    required
+                    maxLength={60}
+                    name="name"
+                    defaultValue={
+                      /Android/i.test(navigator.userAgent)
+                        ? "Android phone"
+                        : /iPhone/i.test(navigator.userAgent)
+                          ? "iPhone"
+                          : "My browser"
+                    }
+                  />
+                </label>
+                <label>
+                  Setup key
+                  <input
+                    required
+                    type="password"
+                    name="key"
+                    placeholder="Paste your setup key"
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+                <button disabled={!ready || busy} className="primary full">
+                  Pair device
+                </button>
+                <p>
+                  You can also keep using Savour on this device without pairing.
+                </p>
+              </form>
+            )}
+            {error && <p role="alert">{error}</p>}
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
