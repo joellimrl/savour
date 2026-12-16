@@ -1,6 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { align, batches, checkEnglish, guessScript } from "../src/bilingual.ts";
+import {
+  align,
+  batches,
+  checkEnglish,
+  guessScript,
+  markCounts,
+  restoreCounts,
+  reviewPost,
+} from "../src/bilingual.ts";
 import { parseRecipe, scale, combine } from "../src/model.ts";
 import { issue } from "../src/quantities.js";
 import cases from "./translation-cases.json" with { type: "json" };
@@ -107,4 +115,62 @@ test("bracketed, inline and title-free Chinese lists retain every ingredient", (
     ingredients: ["250克面粉", "2克盐"],
     steps: ["加入水", "搅拌均匀"],
   });
+});
+test("decorated Chinese headings separate recipe steps, seasoning and introductory text", () => {
+  const caption =
+    "料理影片：家常菜\n今天試試新早餐\n📝番茄煎蛋\n💟食材\n雞蛋3顆\n番茄1個\n💟調味\n鹽適量\n💟作法\n一、\n將番茄切塊。\n二、拌入蛋液，煎4分鐘。";
+  const parsed = {
+    title: "番茄煎蛋",
+    ingredients: ["雞蛋3顆", "番茄1個", "鹽適量"],
+    steps: ["將番茄切塊", "拌入蛋液，煎4分鐘"],
+  };
+  assert.deepEqual(parseRecipe(caption), parsed);
+  const post = {
+    title: "",
+    ingredients: ["今天試試新早餐（料理影片）"],
+    steps: [],
+    unplaced: ["4"],
+    caption,
+    videoText: false,
+    minutes: 10,
+    servings: 2,
+    source: "https://www.instagram.com/reel/Example/",
+    thumbnail: "preview",
+  };
+  assert.deepEqual(reviewPost(post), {
+    ...post,
+    ...parsed,
+    unplaced: undefined,
+  });
+  const video = { ...post, videoText: true, steps: ["額外步驟"] };
+  assert.equal(reviewPost(video), video);
+  const partial = reviewPost({
+    ...post,
+    caption: "作法：攪拌",
+    ingredients: ["更多說明（作法）"],
+  });
+  assert.deepEqual(partial.ingredients, []);
+  assert.ok(partial.unplaced.includes("更多說明（作法）"));
+  assert.deepEqual(parseRecipe("拌麵\n材料：麵200克\n作法：煮熟。拌勻").steps, [
+    "煮熟",
+    "拌勻",
+  ]);
+});
+test("mark item counts for translation and validate the restored numbers against the untouched source", () => {
+  const original = "用兩個碗裝4顆雞蛋，加熱5分鐘";
+  assert.equal(markCounts(original), "用⟦2⟧個碗裝⟦4⟧顆雞蛋，加熱5分鐘");
+  const restored = restoreCounts(
+    "Put ⟦2⟧ bowls with ⟦4⟧ eggs on the heat for 5 minutes.",
+  );
+  assert.equal(issue(original, restored), "");
+  assert.ok(issue(original, restored.replace("4", "5")));
+  assert.ok(issue(original, restored.replace("4", "")));
+  assert.equal(restoreCounts("Use ⟦two⟧ bowls."), "");
+  assert.equal(
+    restoreCounts("Place ⟦1⟧ eggs in ⟦1⟧ bowls."),
+    "Place 1 egg in 1 bowl.",
+  );
+  assert.equal(markCounts("用2個碗，每次單一顆"), "用⟦2⟧個碗，每次⟦1⟧顆");
+  assert.equal(markCounts("180°C 烤20分鐘"), "180°C 烤20分鐘");
+  assert.equal(markCounts("2-3個雞蛋"), "2-3個雞蛋");
 });

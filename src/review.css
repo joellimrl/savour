@@ -13,6 +13,9 @@
   gap: 12px;
   flex-wrap: wrap;
 }
+.import-note + .photo-editor {
+  margin-top: 16px;
+}
 .photo-editor img {
   height: 84px;
   width: 115px;

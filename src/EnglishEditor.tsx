@@ -14,6 +14,8 @@ import {
   flatten,
   guessScript,
   han,
+  markCounts,
+  restoreCounts,
   unpack,
   type Draft,
 } from "./bilingual";
@@ -101,7 +103,10 @@ export function useEnglish(
     setError("");
     try {
       let rejected = false;
-      const groups = batches(missing);
+      const requests = new Map(
+        missing.map((s) => [s, onDevice ? s : markCounts(s)]),
+      );
+      const groups = batches([...requests.values()]);
       for (const group of groups) {
         const result = onDevice
           ? await translateHere(group, lang, job.signal, setStatus)
@@ -109,8 +114,10 @@ export function useEnglish(
         job.signal.throwIfAborted();
         const pairs = new Map(group.map((s, i) => [s, result[i]]));
         lines.forEach((s, i) => {
-          if (next[i].trim() || !pairs.has(s)) return;
-          const en = pairs.get(s)?.trim() ?? "";
+          const sent = requests.get(s);
+          if (next[i].trim() || !sent || !pairs.has(sent)) return;
+          const value = pairs.get(sent)?.trim() ?? "";
+          const en = sent === s ? value : restoreCounts(value);
           if (issue(s, en) || en.length > (i ? 4000 : 100)) {
             rejected = true;
             return;

@@ -75,6 +75,25 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
     if (path.endsWith("/device")) return reply({ keyId: id, name: body.name });
     if (path.endsWith("/translate")) {
       expect(Object.keys(body).sort()).toEqual(["rows", "script"]);
+      if (body.script === "zh-Hant") {
+        expect(body.rows).toEqual([
+          "蒸蛋",
+          "雞蛋2顆",
+          "牛奶100毫升",
+          "將⟦2⟧顆雞蛋放進⟦1⟧個碗",
+          "蒸10分鐘",
+        ]);
+        translateCalls++;
+        return reply({
+          rows: [
+            "Steamed eggs",
+            "2 eggs",
+            "100 ml milk",
+            "Put ⟦2⟧ eggs in ⟦1⟧ bowls.",
+            "Steam for 10 minutes.",
+          ],
+        });
+      }
       expect(body.script).toBe("zh-Hans");
       expect(body.rows).toEqual(["迷你面包", "260 克水", "冷藏30分钟"]);
       translateCalls++;
@@ -87,6 +106,19 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
       if (method !== "POST") return reply({}, 405);
       if (body.url.includes("blocked")) return reply({}, 422);
       const chinese = body.url.includes("xhslink");
+      if (body.url.endsWith("/Eggs/"))
+        return reply({
+          source: body.url,
+          title: "",
+          thumbnail:
+            "data:image/webp;base64," +
+            readFileSync("public/food/ramen.webp").toString("base64"),
+          ingredients: ["今天的早餐（料理影片）"],
+          steps: [],
+          caption:
+            "料理影片：早餐\n📝蒸蛋\n💟食材\n雞蛋2顆\n牛奶100毫升\n💟作法\n一、將2顆雞蛋放進1個碗。\n二、蒸10分鐘。",
+          videoText: false,
+        });
       return reply({
         thumbnail:
           "data:image/webp;base64," +
@@ -368,6 +400,62 @@ test("translate during import, switch while cooking and keep both texts after sy
   await click("Add to shopping list");
   await click("Shopping list");
   await expect(page.getByText("500 g water", { exact: true })).toBeVisible();
+});
+test("decorated Chinese caption, shared quantities and photo replacement survive sync", async ({
+  page,
+  context,
+}) => {
+  const { click, book, translations } = await paired(page, context);
+  await click("Add recipe");
+  await click("Link");
+  await page
+    .getByLabel("Post link")
+    .fill("https://www.instagram.com/reel/Eggs/");
+  await click("Import recipe");
+  await expect(page.getByLabel("English step 1")).toHaveValue(
+    "Put 2 eggs in 1 bowl.",
+  );
+  await expect(page.getByLabel("Recipe name")).toHaveValue("蒸蛋");
+  await expect(page.getByAltText("Recipe preview")).toBeVisible();
+  const preview = await page.getByAltText("Recipe preview").getAttribute("src");
+  await page.getByLabel("Servings").fill("2");
+  await page.getByLabel("Minutes").fill("15");
+  await click("Save recipe");
+  await expect.poll(() => book().recipes[0]?.photo).toBe(preview);
+  await page.reload();
+  const card = page.locator("article").filter({ hasText: "Steamed eggs" });
+  await card.locator(".card").click();
+  await click("Increase servings");
+  await expect(page.getByText("3 eggs", { exact: true })).toBeVisible();
+  await expect(page.getByText("150 ml milk", { exact: true })).toBeVisible();
+  await click("Original");
+  await expect(page.getByText("3 顆雞蛋", { exact: true })).toBeVisible();
+  await expect(page.getByText("150 毫升牛奶", { exact: true })).toBeVisible();
+  await click("Edit recipe");
+  await page.getByLabel("Change photo").setInputFiles("public/food/pizza.webp");
+  await expect(page.getByAltText("Recipe preview")).not.toHaveAttribute(
+    "src",
+    preview!,
+  );
+  await page
+    .getByRole("textbox", { name: "Ingredients", exact: true })
+    .fill("雞蛋4顆\n牛奶200毫升");
+  await page
+    .getByRole("textbox", { name: "Steps", exact: true })
+    .fill("將4顆雞蛋放進1個碗\n蒸15分鐘");
+  await click("Save recipe");
+  await expect
+    .poll(() => book().recipes[0].english.ingredients)
+    .toEqual(["4 eggs", "200 ml milk"]);
+  const saved = book().recipes[0];
+  expect(saved.english.steps).toEqual([
+    "Put 4 eggs in 1 bowl.",
+    "Steam for 15 minutes.",
+  ]);
+  expect(saved.photo).not.toBe(preview);
+  await page.reload();
+  await expect(card.locator("img")).toHaveAttribute("src", saved.photo);
+  expect(translations()).toBe(1);
 });
 test("free quota keeps the original and offers manual entry without retrying", async ({
   page,

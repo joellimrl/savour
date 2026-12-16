@@ -128,23 +128,82 @@ export const lines = (s: string) =>
     .split(/\r?\n/)
     .map((t) => t.trim())
     .filter(Boolean);
-export function parseRecipe(text: string) {
-  const food = /^(ingredients?|食材|用料|材料|配料)\s*[:：]?$/i;
-  const body = lines(
-    text
-      .replace(/【(材料|食材|配料|用料|做法|步骤|步驟)】\s*[:：]?/g, "\n$1：\n")
-      .replace(
-        /(食材|材料|用料|配料|做法|步骤|步驟|制作方法|製作方法)\s*[:：]/g,
-        "\n$1：\n",
-      ),
+// Social posts often put a decorated title and recipe after a long introduction.
+// Only replace a link draft when the caption has unambiguous section boundaries.
+const plainHeading = (s: string) =>
+  s.replace(
+    /^[\s\p{Extended_Pictographic}\uFE0F\u200D【‖•▸]+|[\s\p{Extended_Pictographic}\uFE0F\u200D】‖:：]+$/gu,
+    "",
   );
+const foodHeading = /^(食材|用料|材料|配料)$/u;
+const methodHeading = /^(做法|作法|步骤|步驟|制作方法|製作方法)$/u;
+
+export function captionRecipe(text: string) {
+  const rows = lines(text);
+  const headings = rows.map((s) => (s.length <= 60 ? plainHeading(s) : ""));
+  const start = headings.findIndex((row) => foodHeading.test(row));
+  const method = headings.findIndex((row) => methodHeading.test(row));
+  if (
+    start < 0 ||
+    method <= start + 1 ||
+    headings.some(
+      (row, i) =>
+        (i !== start && foodHeading.test(row)) ||
+        (i !== method && methodHeading.test(row)),
+    )
+  )
+    return;
+  const before = rows.slice(0, start);
+  const marked = [...before]
+    .reverse()
+    .find(
+      (row) =>
+        row.length <= 100 &&
+        /^(?:[🗒📝📖🍽🥣]|【|‖|(?:料理影片|食譜|食谱)[:：])/u.test(row),
+    );
+  const title = plainHeading(
+    (marked ?? before[0] ?? "")
+      .slice(0, 200)
+      .replace(/^[\w.]+ on [A-Za-z]+ \d{1,2}, \d{4}: ["“]/, "")
+      .replace(/^(?:料理影片|食譜|食谱)[:：]\s*/, ""),
+  );
+  const food = rows
+    .slice(start + 1, method)
+    .filter(
+      (s) =>
+        s.length > 60 || !/^(?:調味|调味|調味料|调味料)$/.test(plainHeading(s)),
+    );
+  const draft = parseRows(["食材", ...food, "做法", ...rows.slice(method + 1)]);
+  if (!draft.ingredients.length || !draft.steps.length) return;
+  return { ...draft, title };
+}
+
+export function parseRecipe(text: string) {
+  const caption = captionRecipe(text);
+  if (caption) return caption;
+  return parseRows(
+    lines(
+      text
+        .replace(
+          /【(材料|食材|配料|用料|做法|作法|步骤|步驟)】\s*[:：]?/g,
+          "\n$1：\n",
+        )
+        .replace(
+          /(食材|材料|用料|配料|做法|作法|步骤|步驟|制作方法|製作方法)\s*[:：]/g,
+          "\n$1：\n",
+        ),
+    ),
+  );
+}
+function parseRows(body: string[]) {
+  const food = /^(ingredients?|食材|用料|材料|配料)\s*[:：]?$/i;
   const title = food.test(body[0]) ? "" : (body.shift() ?? "");
   const ingredients: string[] = [],
     steps: string[] = [];
   let target = ingredients;
   for (const row of body) {
     if (
-      /^(steps?|method|instructions|directions|preparation|做法|步骤|步驟|制作方法|製作方法)\s*[:：]?$/i.test(
+      /^(steps?|method|instructions|directions|preparation|做法|作法|步骤|步驟|制作方法|製作方法)\s*[:：]?$/i.test(
         row,
       )
     ) {
@@ -164,7 +223,7 @@ export function parseRecipe(text: string) {
     )
       target = steps;
     const parts = row
-      .replace(/^(?:\d{1,2}、)\s*/u, "")
+      .replace(/^(?:\d{1,2}|[一二三四五六七八九十]{1,3})、\s*/u, "")
       .replace(
         /(?<=\p{Script=Han})\s+(?=(?:\d+(?:[./]\d+)?|半)\s*(?:克|毫升|个|個|茶匙|汤匙|湯匙|g|ml)\s*\p{Script=Han})/gu,
         (space) =>

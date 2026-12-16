@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ExternalLink, Link2, LoaderCircle } from "lucide-react";
+import { reviewPost } from "./bilingual";
 import {
   importRecipe,
   loadConnection,
@@ -69,7 +70,7 @@ export function LinkImport({
     setError("");
     try {
       const post = await importRecipe(urls[0], controller.signal);
-      if (!controller.signal.aborted) review(post);
+      if (!controller.signal.aborted) review(reviewPost(post));
     } catch (e) {
       if (!controller.signal.aborted)
         setError(

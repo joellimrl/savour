@@ -1,8 +1,90 @@
-import type { RecipeText } from "./model.ts";
-import { issue, relink, skeleton } from "./quantities.js";
-import type { Script } from "./device";
+import { captionRecipe, type RecipeText } from "./model.ts";
+import { issue, relink, skeleton, tokens } from "./quantities.js";
+import type { ImportedRecipe, Script } from "./device";
 
 export const han = (s: string) => /\p{Script=Han}/u.test(s);
+
+export function reviewPost(post: ImportedRecipe): ImportedRecipe {
+  // The caption alone cannot reconstruct lines discovered in video frames.
+  if (post.videoText || !post.caption || !han(post.caption)) return post;
+  const metadataTitle = /^[\w.]+ on [A-Za-z]+ \d{1,2}/.test(post.title);
+  const inMethod = (s: string) => /（(?:作法|料理影片)）$/.test(s);
+  const brokenSection = post.ingredients.some(inMethod);
+  const decorated =
+    /(?:^|\n)[^\p{L}\p{N}\n]+(?:食材|材料|作法|做法|步驟|步骤)\s*[:：]?\s*(?:\n|$)/u.test(
+      post.caption,
+    );
+  if (
+    post.title &&
+    post.ingredients.length &&
+    post.steps.length &&
+    !metadataTitle &&
+    !brokenSection &&
+    !decorated
+  )
+    return post;
+  const parsed = captionRecipe(post.caption);
+  if (parsed) {
+    // The old parser's unplaced fragments no longer correspond to this draft.
+    // Review still includes the entire original caption.
+    return {
+      ...post,
+      ...parsed,
+      title: parsed.title || (metadataTitle ? "" : post.title),
+      unplaced: undefined,
+    };
+  }
+  // A method heading sometimes gets treated as an ingredient group. Keep the
+  // text in review instead of translating a post's commentary as food.
+  if (brokenSection) {
+    const ingredients = post.ingredients.filter((s) => !inMethod(s));
+    const notes = post.ingredients.filter(inMethod);
+    return {
+      ...post,
+      title: metadataTitle ? "" : post.title,
+      ingredients,
+      unplaced: [...(post.unplaced ?? []), ...notes],
+    };
+  }
+  return post;
+}
+
+// Azure can turn counts in long instructions into "each" or "an extra".
+// Mark only repeated, whole item counts in the outgoing copy. Units, times,
+// temperatures and the original text used for validation stay untouched.
+export function markCounts(line: string) {
+  if (/[⟦⟧℃℉]/u.test(line)) return line;
+  const counts = tokens(line).filter(
+    (n) =>
+      !n.unit &&
+      !n.range &&
+      Number.isSafeInteger(n.value) &&
+      n.value > 0 &&
+      /^(?:个|個|颗|顆|片|根|瓣|块|塊|碗|份|只|條|条)/u.test(line.slice(n.end)),
+  );
+  if (counts.length < 2) return line;
+  let marked = line;
+  for (const { start, end, value } of counts.reverse()) {
+    const single = /^[單单]一[顆颗個个]$/u.test(line.slice(start - 1, end + 1));
+    marked =
+      marked.slice(0, single ? start - 1 : start) +
+      "⟦" +
+      value +
+      "⟧" +
+      marked.slice(end);
+  }
+  return marked.length <= 4000 ? marked : line;
+}
+export function restoreCounts(candidate: string) {
+  // Markers can hide the singular from the translator.
+  const restored = candidate
+    .replace(
+      /⟦\s*1\s*⟧\s+(egg|bowl|piece|slice|clove|portion|serving|strip)s\b/giu,
+      "1 $1",
+    )
+    .replace(/⟦\s*(\d+)\s*⟧/gu, "$1");
+  return /[⟦⟧]/u.test(restored) ? "" : restored;
+}
 export const flatten = ({ title, ingredients, steps }: RecipeText) => [
   title,
   ...ingredients,
