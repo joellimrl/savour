@@ -8,7 +8,9 @@
     "jsx": "react-jsx",
     "skipLibCheck": true,
     "types": ["vite/client", "node"],
-    "noEmit": true
+    "noEmit": true,
+    "allowJs": true,
+    "allowImportingTsExtensions": true
   },
   "include": ["src", "tests", "*.ts"]
 }

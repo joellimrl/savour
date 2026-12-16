@@ -8,6 +8,8 @@ import {
 } from "lucide-react";
 import type { Book } from "./model";
 import { Dialog } from "./panels";
+import { Backup } from "./Backup";
+import { differences, snapshot, validBook } from "./cookbook";
 import {
   forget,
   loadConnection,
@@ -47,6 +49,9 @@ export function Sync({
   const [conflict, setConflict] = useState<Snapshot>();
   const [ready, setReady] = useState(false);
   const current = useRef(book);
+  // At startup a cached legacy editor may have stripped data before this version loaded.
+  // Only infer intent for removals observed in this session. Otherwise ask the user.
+  const startingBook = useRef(book);
   current.current = book;
   const active = useRef(false);
   const again = useRef(false);
@@ -91,29 +96,29 @@ export function Sync({
     revision: number,
     replace = false,
   ) {
+    if (!validBook(data))
+      throw Error("The cloud cookbook is invalid. Local data is unchanged.");
     const next = { ...c, revision, base: JSON.stringify(data) };
     const before = current.current;
-    await remember(next);
-    connect(next);
     if (replace) {
-      if (current.current !== before) {
-        setConflict({ revision, data });
-        return;
-      }
+      snapshot(before);
       current.current = data;
       apply(data);
     }
+    await remember(next);
+    startingBook.current = data;
+    connect(next);
     setConflict(undefined);
   }
-  async function push(c: Connection, revision: number) {
+  async function push(c: Connection, revision: number, previous: Book) {
     const local = current.current;
     try {
-      const result = await saveRemote(c, local, revision);
+      const result = await saveRemote(c, local, revision, previous);
       await accept(c, local, result.revision);
     } catch (e) {
       if (e instanceof SyncError && e.status === 409) {
         const updated = await readRemote(c);
-        if (updated.data) {
+        if (updated.data && validBook(updated.data)) {
           setConflict(updated);
           return;
         }
@@ -123,18 +128,30 @@ export function Sync({
   }
   async function reconcile(c: Connection) {
     const remote = await readRemote(c);
+    c = { ...c, translation: remote.translation === true };
+    if (remote.data !== null && !validBook(remote.data))
+      throw Error("The cloud cookbook is invalid. Local data is unchanged.");
     const local = JSON.stringify(current.current);
     if (remote.data) {
       const content = JSON.stringify(remote.data);
       if (local === content) return accept(c, current.current, remote.revision);
       if (local === c.base)
         return accept(c, remote.data, remote.revision, true);
-      if (remote.revision !== c.revision || content !== c.base) {
+      const startedWith = new Map(
+        startingBook.current.recipes.map((r) => [r.id, r]),
+      );
+      const lostData = remote.data.recipes.some((r) => {
+        const prev = startedWith.get(r.id);
+        return (
+          !prev || (r.english && !prev.english) || (r.photo && !prev.photo)
+        );
+      });
+      if (lostData || remote.revision !== c.revision || content !== c.base) {
         setConflict(remote);
         return;
       }
     }
-    await push(c, remote.revision);
+    await push(c, remote.revision, remote.data ?? initialBook);
   }
   function refresh() {
     const c = deviceRef.current;
@@ -220,6 +237,10 @@ export function Sync({
                   <>
                     <h3>Two versions of your cookbook</h3>
                     <p>
+                      Changed ·{" "}
+                      {differences(book, conflict.data).slice(0, 8).join(", ")}
+                    </p>
+                    <p>
                       Choose which version to keep on all devices. This replaces
                       the other copy.
                     </p>
@@ -238,7 +259,14 @@ export function Sync({
                         className="secondary"
                         disabled={busy}
                         onClick={() =>
-                          run(() => push(device, conflict.revision))
+                          run(() => {
+                            snapshot(conflict.data!);
+                            return push(
+                              device,
+                              conflict.revision,
+                              conflict.data!,
+                            );
+                          })
                         }
                       >
                         Use this device
@@ -349,6 +377,7 @@ export function Sync({
               </form>
             )}
             {error && <p role="alert">{error}</p>}
+            <Backup book={book} restore={apply} busy={busy || !!conflict} />
           </div>
         </Dialog>
       )}

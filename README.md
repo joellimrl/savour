@@ -14,17 +14,24 @@ Changes sync after a short delay, on return to the app, when the network reconne
 
 On a paired device, choose **Add recipe → Link** and paste an Instagram post or Reel, a Xiaohongshu (Rednote) link, or a share message containing one link. If the device was paired before imports were available, sync your changes first, then disconnect and pair with a fresh setup key.
 
-Only the link is sent for processing. The importer reads the public caption. When ingredients or directions are missing, it can also read on-screen text from up to the first two minutes of a public MP4 (32 MiB maximum). This can take about a minute. Private posts, login prompts and videos without accessible text may produce a partial draft or no recipe.
+For link import Savour sends the link to the sync service. The importer reads the public caption and tries to fetch the post's preview image. When ingredients or directions are missing, it can also read on-screen text from up to the first two minutes of a public MP4 (32 MiB maximum). This can take about a minute. Private posts, login prompts and videos without accessible text may produce a partial draft or no recipe.
 
 Check the draft against the post, especially quantities, temperatures and timing. Check the suggested minutes and servings, fill in any blanks and choose **Save recipe**. A stated total and serving count take priority. Timed steps can overlap or omit prep. If the post gives a yield, the draft starts with one piece per serving. The saved recipe keeps a link to the post. The full caption, detected text and video are excluded from the cookbook. Imports preserve the source language and skip audio.
+
+## Recipe photos
+
+Use **Add photo** to choose an image on a personal recipe. A supported post thumbnail becomes the default cover. Change it or remove it before or after saving. An unavailable image won't block import. Savour resizes the image on the device, re-encodes a compact JPEG without camera metadata and stores that copy with the recipe. It syncs with the cookbook. Keep the original file separately.
 
 ## Views and languages
 
 Use the button next to Sort to switch between the photo grid and a compact list without images. The view is remembered on this device.
 
-Open a saved Chinese recipe and choose **Add English**. Enter one English line per original ingredient and step, or request a translation and review the result. **Save English** keeps both versions in one recipe. Switch between **Original** and **English** in the recipe or during cooking, even offline. Search finds titles and ingredients in both languages. Shopping lists use the language selected when adding items.
+**Add recipe → Paste text** recognises Ingredients / Steps, 食材 / 做法 and 材料 / 步驟. With **Translate Chinese during import** checked, paste and link imports request English before review. Uncheck it to import the original alone. You can also open a saved recipe and choose **Add English**.
 
-Manual entry works offline. **Translate on device** appears when the browser supports Chinese to English translation and may require a language pack download. **Translate with Azure** requires a paired browser with translation access. It checks the free tier before sending only the unique Chinese lines of the title, ingredients and steps. If the free tier cannot be verified or the quota runs out, online translation stops. There is no paid fallback. No online request happens automatically. Verify the wording, numbers and units against the original before saving. Edits to the original do not automatically update English.
+- A paired, authorised browser with Azure enabled sends only unique Chinese title, ingredient and step lines through the sync service for translation. The service checks the Global Translator F0 account before each batch. A failed check or exhausted quota stops online translation. There is no paid fallback.
+- Without that connection, a supported browser can translate on device and may download a language pack. A small offline glossary can fill common phrases when neither service is available.
+- Review the English beside each original. Check units, times, temperatures and wording. Fill missing lines or turn off **Save English alongside the original**. Closing the panel keeps the working draft in this tab until a reload. A new import replaces the current draft.
+- Change quantities in the original. Recognised numeric edits carry over to English. Reworded lines require review, and filling missing lines preserves your edits. The recipe stores the two texts with shared servings, yield and minutes. Switch languages while cooking without losing your step. Search works in both languages. Viewing saved recipes and shopping never calls a translator.
 
 ## FairPrice shopping
 
@@ -44,7 +51,7 @@ npm run build
 npm run preview -- --host 0.0.0.0
 ```
 
-Open the preview's network URL from a phone on the same trusted Wi-Fi. The Mac must stay awake. Plain HTTP on a LAN supports testing the interface. Offline caching requires localhost or HTTPS. Serve the contents of `dist/` from a static HTTPS host for installation. On iPhone, use Safari → Share → Add to Home Screen → Open as Web App. On Android, choose Install app or Add to Home screen in Chrome.
+Open the preview's network URL from a phone on the same trusted Wi-Fi. Keep the preview computer awake. Plain HTTP on a LAN supports testing the interface. Offline caching requires localhost or HTTPS. Serve the contents of `dist/` from a static HTTPS host for installation. On iPhone, use Safari → Share → Add to Home Screen → Open as Web App. On Android, choose Install app or Add to Home screen in Chrome.
 
 ## Walkthrough
 
@@ -65,9 +72,9 @@ Spread kaya over one slice and sandwich the slices together.
 
 ## Scope
 
-Paste text splits labelled text locally and works without pairing. Link imports require an internet connection. Quantities must be leading numbers or fractions separated from the ingredient by a space. Shopping items merge when the remaining text matches, ignoring case. Units are not converted. The meal plan is a dated list.
+Paste text splits labelled text locally and works without pairing. Link imports require an internet connection. Simple measured amounts such as 250 g flour, 250克面粉 and 面粉250克 scale from the original. Ranges, multiple amounts on one line and unrecognised measures can remain unchanged. Verify these before shopping. Matching bilingual ingredient pairs can merge in the list. Savour does not convert units.
 
-Custom recipes, favourites, plans and groceries use browser local storage. Each browser, origin and installed copy may have separate data. Clearing site data removes changes. Devices paired to the same cookbook share changes. No separate backup or account recovery service is included. Sample [photos](PHOTOS.md) and fonts are bundled locally.
+Custom recipes, favourites, plans and groceries use browser local storage. Each browser, origin and installed copy may have separate data. Clearing site data removes changes. Devices paired to the same cookbook share changes. Open **Cookbook sync → Backup and restore** to check usage, export a JSON file or preview a restore. The 800 kB limit includes photos. An export excludes pairing credentials. Restoring replaces the entire book and syncs that change. A single local recovery copy is kept before replacement. Save a separate file before changing devices or clearing site data. Sample [photos](PHOTOS.md) and fonts are bundled locally.
 
 ## Verification
 

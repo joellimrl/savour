@@ -1,0 +1,194 @@
+[
+  {
+    "id": "grams",
+    "field": "ingredient",
+    "source": "250 克面粉",
+    "candidate": "250 g flour",
+    "expected": "accept",
+    "reason": "Same mass"
+  },
+  {
+    "id": "grams-compact",
+    "field": "ingredient",
+    "source": "250 克面粉",
+    "candidate": "250g flour",
+    "expected": "accept",
+    "reason": "Keep the leading amount scalable"
+  },
+  {
+    "id": "traditional",
+    "field": "ingredient",
+    "source": "2 顆雞蛋",
+    "candidate": "2 eggs",
+    "expected": "accept",
+    "reason": "Traditional count word"
+  },
+  {
+    "id": "stir",
+    "field": "step",
+    "source": "搅拌均匀",
+    "candidate": "Mix well.",
+    "expected": "accept",
+    "reason": "Plain instruction"
+  },
+  {
+    "id": "decimal",
+    "field": "ingredient",
+    "source": "1.5 汤匙生抽",
+    "candidate": "1.5 tbsp light soy sauce",
+    "expected": "accept",
+    "reason": "Preserve the decimal and distinguish the soy sauce type"
+  },
+  {
+    "id": "range",
+    "field": "step",
+    "source": "在180°C烤18–20分钟",
+    "candidate": "Bake at 180°C for 18–20 minutes.",
+    "expected": "accept",
+    "reason": "Temperature and duration range"
+  },
+  {
+    "id": "fullwidth",
+    "field": "ingredient",
+    "source": "２ 克盐",
+    "candidate": "2 g salt",
+    "expected": "accept",
+    "reason": "Full-width numerals"
+  },
+  {
+    "id": "changed-qty",
+    "field": "ingredient",
+    "source": "250 克面粉",
+    "candidate": "25 g flour",
+    "expected": "flag",
+    "reason": "Different amount"
+  },
+  {
+    "id": "drop-time",
+    "field": "step",
+    "source": "静置15分钟",
+    "candidate": "Let it rest.",
+    "expected": "flag",
+    "reason": "Missing duration"
+  },
+  {
+    "id": "temp-value",
+    "field": "step",
+    "source": "烤箱预热至180°C",
+    "candidate": "Preheat the oven to 150°C.",
+    "expected": "flag",
+    "reason": "Different temperature"
+  },
+  {
+    "id": "added-time",
+    "field": "step",
+    "source": "搅拌均匀",
+    "candidate": "Stir for 20 minutes.",
+    "expected": "flag",
+    "reason": "Invented duration"
+  },
+  {
+    "id": "changed-unit",
+    "field": "ingredient",
+    "source": "5 克盐",
+    "candidate": "5 kg salt",
+    "expected": "flag",
+    "reason": "Mass unit changed"
+  },
+  {
+    "id": "spoon",
+    "field": "ingredient",
+    "source": "1 茶匙盐",
+    "candidate": "1 tbsp salt",
+    "expected": "flag",
+    "reason": "Teaspoon changed to tablespoon"
+  },
+  {
+    "id": "temp-unit",
+    "field": "step",
+    "source": "烤箱预热至180°C",
+    "candidate": "Preheat the oven to 180°F.",
+    "expected": "flag",
+    "reason": "Temperature scale changed"
+  },
+  {
+    "id": "time-unit",
+    "field": "step",
+    "source": "冷藏30分钟",
+    "candidate": "Chill for 30 hours.",
+    "expected": "flag",
+    "reason": "Duration unit changed"
+  },
+  {
+    "id": "range-fraction",
+    "field": "step",
+    "source": "静置1–2小时",
+    "candidate": "Rest for 1/2 hour.",
+    "expected": "flag",
+    "reason": "Range changed into a fraction"
+  },
+  {
+    "id": "sign",
+    "field": "step",
+    "source": "冷冻至−18°C",
+    "candidate": "Freeze to 18°C.",
+    "expected": "flag",
+    "reason": "Minus sign dropped"
+  },
+  {
+    "id": "word-qty",
+    "field": "ingredient",
+    "source": "半茶匙盐",
+    "candidate": "One teaspoon of salt",
+    "expected": "flag",
+    "reason": "Half changed to one"
+  },
+  {
+    "id": "ingredient-identity",
+    "field": "ingredient",
+    "source": "1 汤匙老抽",
+    "candidate": "1 tbsp light soy sauce",
+    "expected": "flag",
+    "reason": "Dark soy sauce changed to light soy sauce"
+  },
+  {
+    "id": "negation",
+    "field": "step",
+    "source": "不要煮沸",
+    "candidate": "Bring to a boil.",
+    "expected": "flag",
+    "reason": "Negation reversed"
+  },
+  {
+    "id": "word-equivalent",
+    "field": "ingredient",
+    "source": "两个鸡蛋",
+    "candidate": "2 eggs",
+    "expected": "accept",
+    "reason": "Same quantity expressed using digits"
+  },
+  {
+    "id": "fraction-equivalent",
+    "field": "ingredient",
+    "source": "½ 茶匙盐",
+    "candidate": "0.5 tsp salt",
+    "expected": "accept",
+    "reason": "Equivalent fraction"
+  },
+  {
+    "id": "decimal-equivalent",
+    "field": "ingredient",
+    "source": "1.0 克酵母",
+    "candidate": "1 g yeast",
+    "expected": "accept",
+    "reason": "Trailing decimal zero removed"
+  },
+  {
+    "id": "order-equivalent",
+    "field": "step",
+    "source": "烤20分钟，温度180°C",
+    "candidate": "Bake at 180°C for 20 minutes.",
+    "expected": "accept",
+    "reason": "Same quantities reordered in English"
+  }
+]

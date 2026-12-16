@@ -174,6 +174,12 @@ export function ImportReview({ post }: { post: ImportedRecipe }) {
         <p>Some details are missing. Fill them in before saving.</p>
       )}
       <PostLink source={post.source} />
+      {!!post.unplaced?.length && (
+        <details open>
+          <summary>Unplaced text · check for missing ingredients</summary>
+          <p>{post.unplaced.join("\n")}</p>
+        </details>
+      )}
       <details>
         <summary>
           Original caption{post.frameText ? " and detected text" : ""}

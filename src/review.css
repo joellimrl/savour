@@ -1,0 +1,177 @@
+.other-title {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 14px;
+  margin-bottom: 7px;
+}
+.photo-editor,
+.bilingual-heading,
+.translation-options {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.photo-editor img {
+  height: 84px;
+  width: 115px;
+  object-fit: cover;
+  border-radius: 12px;
+}
+.photo-editor > div {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.pad label.photo-picker:not(.ingredient) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  margin: 0;
+  border-radius: 18px;
+  min-height: 44px;
+  padding: 9px 14px;
+  background: var(--light);
+  color: var(--green);
+  cursor: pointer;
+  overflow: hidden;
+}
+.pad .photo-picker input[type="file"] {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.photo-picker:focus-within {
+  outline: 3px solid #75a997;
+}
+.photo-editor button {
+  font-size: 14px;
+  min-height: 44px;
+}
+.english-section,
+.translation-choice {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  margin: 10px 0 14px;
+}
+.english-section summary {
+  margin: 0 0 10px;
+  padding: 6px 0;
+  font-size: 14px;
+}
+.translation-choice {
+  background: var(--light);
+  border: 0;
+  border-radius: 15px;
+  font-size: 15px;
+  padding: 6px 14px 14px;
+}
+.translation-choice small,
+.translation-options small {
+  display: block;
+  line-height: 1.45;
+  color: #3f5a4d;
+}
+.bilingual-heading {
+  justify-content: space-between;
+  margin: 14px 0;
+}
+.bilingual-heading h3 {
+  margin: 0;
+}
+.pad .bilingual-heading select {
+  width: auto;
+  max-width: 100%;
+  font-size: 14px;
+  min-height: 44px;
+  margin: 0;
+}
+.review-count {
+  font-size: 14px;
+  margin: 10px 0;
+}
+.translation-line {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  padding: 13px 0;
+}
+.pad .translation-line label:not(.ingredient) {
+  margin: 0;
+  font-weight: 500;
+  line-height: 1.5;
+  font-size: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.translation-line label small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: capitalize;
+}
+.translation-line > div {
+  min-width: 0;
+}
+.pad .translation-line textarea {
+  margin: 0;
+  field-sizing: content;
+  max-height: 16rem;
+}
+.translation-line .line-error,
+.pad [role="alert"] {
+  color: #963620;
+}
+.pad .translation-line textarea[aria-invalid="true"] {
+  border-color: #b76c44;
+  background: #fff9ed;
+}
+.english-editor .actions {
+  margin-top: 16px;
+}
+.backup summary {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+@media (min-width: 791px) {
+  dialog:has(.bilingual) {
+    width: min(760px, 94%);
+  }
+}
+@media (max-width: 620px) {
+  .translation-line {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+  .translation-line label small {
+    margin-bottom: 3px;
+  }
+  .bilingual-heading {
+    gap: 6px;
+  }
+  .photo-editor > div {
+    gap: 8px;
+  }
+}
+.review-count button {
+  color: var(--green);
+  text-decoration: underline;
+  min-height: 44px;
+  font-weight: 600;
+}
+.pad .translation-line textarea {
+  display: block;
+  min-height: 46px;
+}
+.translation-line textarea:focus {
+  outline: 2px solid var(--green);
+  outline-offset: 1px;
+}

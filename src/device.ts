@@ -1,5 +1,5 @@
 import { createStore, get, set, del, update } from "idb-keyval";
-import type { Book, RecipeText } from "./model";
+import type { Book } from "./model";
 
 let syncUrl: string | undefined = import.meta.env.VITE_SYNC_URL;
 async function endpoint() {
@@ -20,13 +20,18 @@ async function endpoint() {
 const store = createStore("savour-devices-v1", "connections");
 type Identity = { privateKey: CryptoKey; publicKey: JsonWebKey };
 export type Connection = Identity & {
+  translation?: boolean;
   name: string;
   key: string;
   id: string;
   revision: number;
   base: string;
 };
-export type Snapshot = { revision: number; data: Book | null };
+export type Snapshot = {
+  revision: number;
+  data: Book | null;
+  translation?: boolean;
+};
 export const loadConnection = () => get<Connection>("current", store);
 export const remember = (c: Connection) => set("current", c, store);
 export const forget = () => del("current", store);
@@ -134,6 +139,7 @@ async function request<T>(
       401: "The setup key expired or was revoked. Request a new setup key.",
       403: "This key cannot connect this browser. Request a new setup key.",
       409: "Another device made a change. Sync again to review it.",
+      412: "Update Savour and review this cookbook before removing translations or photos.",
       413: "The cookbook is too large to sync.",
       429: "Too many requests. Try again in a minute.",
     };
@@ -178,8 +184,26 @@ export async function pair(key: string, name: string, base: string) {
 }
 export const readRemote = (c: Connection) =>
   request<Snapshot>(c, "GET", "book");
-export const saveRemote = (c: Connection, data: Book, revision: number) =>
-  request<{ revision: number }>(c, "PUT", "book", { data, revision });
+export function saveRemote(
+  c: Connection,
+  data: Book,
+  revision: number,
+  previous: Book,
+) {
+  const next = new Map(data.recipes.map((r) => [r.id, r]));
+  const removed = previous.recipes
+    .filter((r) => {
+      const after = next.get(r.id);
+      return (r.english && !after?.english) || (r.photo && !after?.photo);
+    })
+    .map((r) => r.id);
+  return request<{ revision: number }>(c, "PUT", "book", {
+    data,
+    revision,
+    format: 2,
+    removed,
+  });
+}
 
 export type ImportedRecipe = {
   title: string;
@@ -192,7 +216,10 @@ export type ImportedRecipe = {
   servings?: number;
   estimatedMinutes?: boolean;
   portionYield?: boolean;
+  yieldPieces?: number;
   frameText?: string;
+  thumbnail?: string;
+  unplaced?: string[];
 };
 export async function importRecipe(url: string, signal: AbortSignal) {
   const device = await loadConnection();
@@ -207,21 +234,30 @@ export async function importRecipe(url: string, signal: AbortSignal) {
   );
 }
 
-export async function translateRecipe(
-  { title, ingredients, steps }: RecipeText,
+export type Script = "zh-Hans" | "zh-Hant";
+export async function translateRows(
+  rows: string[],
+  script: Script,
   signal: AbortSignal,
 ) {
   const device = await loadConnection();
-  if (!device)
+  if (!device?.translation)
     throw new SyncError(
-      401,
-      "Pair this browser for online translation, or enter English below.",
+      403,
+      "Pair with translation access or enter English here.",
     );
-  return request<RecipeText>(
+  const response = await request<{ rows: string[] }>(
     device,
     "POST",
     "translate",
-    { title, ingredients, steps },
+    { rows, script },
     AbortSignal.any([signal, AbortSignal.timeout(33000)]),
   );
+  if (
+    !Array.isArray(response.rows) ||
+    response.rows.length !== rows.length ||
+    response.rows.some((s) => typeof s !== "string")
+  )
+    throw new SyncError(422, "Check the translated lines.");
+  return response.rows;
 }

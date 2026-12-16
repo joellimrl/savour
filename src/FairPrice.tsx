@@ -1,3 +1,4 @@
+import { checkEnglish } from "./bilingual";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { ExternalLink, Pencil, Search, Link2, Copy, Check } from "lucide-react";
 import type { Grocery, Recipe } from "./model";
@@ -131,7 +132,7 @@ export function FairPrice({
   const translations = useMemo(() => {
     const translations = new Map<string, string>();
     for (const r of recipes) {
-      if (!r.english) continue;
+      if (!r.english || !checkEnglish(r, r.english)) continue;
       r.ingredients.forEach((line, i) => {
         const { term } = ingredient(line);
         if (/\p{Script=Han}/u.test(term) && r.english?.ingredients[i])

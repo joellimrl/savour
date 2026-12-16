@@ -1,14 +1,15 @@
-import type { RecipeText } from "./model";
-import { SyncError } from "./device";
-
-const pair = { sourceLanguage: "zh", targetLanguage: "en" };
+import type { Script } from "./device";
+const languages = (script: Script) => ({
+  sourceLanguage: script === "zh-Hant" ? "zh-Hant" : "zh",
+  targetLanguage: "en",
+});
 type TranslatorAPI = {
   availability: (pair: {
     sourceLanguage: string;
     targetLanguage: string;
   }) => Promise<string>;
   create: (
-    options: typeof pair & {
+    options: ReturnType<typeof languages> & {
       signal: AbortSignal;
       monitor: (m: EventTarget) => void;
     },
@@ -21,67 +22,50 @@ type TranslatorAPI = {
   }>;
 };
 const api = (window as Window & { Translator?: TranslatorAPI }).Translator;
-export async function canTranslateHere() {
+export async function canTranslateHere(script: Script) {
   if (!api) return false;
   try {
     return ["available", "downloadable", "downloading"].includes(
-      await api.availability(pair),
+      await api.availability(languages(script)),
     );
   } catch {
     return false;
   }
 }
-const numbers = (s: string) =>
-  (s.normalize("NFKC").match(/\d+(?:\.\d+)?/g) ?? []).join("|");
 export async function translateHere(
-  recipe: RecipeText,
+  rows: string[],
+  script: Script,
   signal: AbortSignal,
   progress: (s: string) => void,
 ) {
-  if (!api) throw new Error("Unavailable");
+  if (!api) throw Error("Unavailable");
   const translator = await api.create({
-    ...pair,
+    ...languages(script),
     signal,
     monitor(m) {
-      m.addEventListener("downloadprogress", (event) => {
+      m.addEventListener("downloadprogress", (e) => {
         if (!signal.aborted)
           progress(
             "Downloading language pack · " +
-              Math.round((event as ProgressEvent).loaded * 100) +
+              Math.round((e as ProgressEvent).loaded * 100) +
               "%",
           );
       });
     },
   });
   try {
-    const result: string[] = [];
-    const input = [recipe.title, ...recipe.ingredients, ...recipe.steps];
-    for (const line of input) {
+    const translated: string[] = [];
+    for (const row of rows) {
       signal.throwIfAborted();
-      progress(
-        "Translating line " + (result.length + 1) + " of " + input.length,
-      );
-      const en = /\p{Script=Han}/u.test(line)
-        ? (await translator.translate(line, { signal })).trim()
-        : line;
-      if (
-        !en ||
-        /[\r\n\p{Script=Han}]/u.test(en) ||
-        numbers(en) !== numbers(line) ||
-        en.length > (result.length ? 4000 : 100)
-      )
-        throw new SyncError(
-          422,
-          "The translated lines or numbers did not match. Enter English manually or try another method.",
-        );
-      result.push(en);
+      progress("Translating " + (translated.length + 1) + " of " + rows.length);
+      try {
+        translated.push((await translator.translate(row, { signal })).trim());
+      } catch {
+        signal.throwIfAborted();
+        translated.push("");
+      }
     }
-    const [title, ...lines] = result;
-    return {
-      title,
-      ingredients: lines.slice(0, recipe.ingredients.length),
-      steps: lines.slice(recipe.ingredients.length),
-    };
+    return translated;
   } finally {
     translator.destroy();
   }

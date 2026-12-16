@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
 import {
   randomBytes,
@@ -73,17 +74,13 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
       return reply({}, 403);
     if (path.endsWith("/device")) return reply({ keyId: id, name: body.name });
     if (path.endsWith("/translate")) {
-      expect(Object.keys(body).sort()).toEqual([
-        "ingredients",
-        "steps",
-        "title",
-      ]);
+      expect(Object.keys(body).sort()).toEqual(["rows", "script"]);
+      expect(body.script).toBe("zh-Hans");
+      expect(body.rows).toEqual(["迷你面包", "260 克水", "冷藏30分钟"]);
       translateCalls++;
       if (quota) return reply({ code: "free_quota" }, 429);
       return reply({
-        title: "Mini bread",
-        ingredients: ["260 g water"],
-        steps: ["Chill for 30 minutes."],
+        rows: ["Mini bread", "260 g water", "Chill for 30 minutes."],
       });
     }
     if (path.endsWith("/import")) {
@@ -91,6 +88,9 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
       if (body.url.includes("blocked")) return reply({}, 422);
       const chinese = body.url.includes("xhslink");
       return reply({
+        thumbnail:
+          "data:image/webp;base64," +
+          readFileSync("public/food/ramen.webp").toString("base64"),
         source: chinese
           ? "https://xhslink.com/o/Example"
           : "https://www.instagram.com/reel/Example/",
@@ -109,7 +109,7 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
           : {}),
       });
     }
-    if (method === "GET") return reply({ data, revision });
+    if (method === "GET") return reply({ data, revision, translation: true });
     if (body.revision !== revision) return reply({}, 409);
     data = body.data;
     return reply({ revision: ++revision });
@@ -129,12 +129,94 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
     offline: (state: boolean) => {
       offline = state;
     },
+    otherDevice: (change: (data: any) => void) => {
+      change(data);
+      revision++;
+    },
     conflict: () => {
       data = { ...data, favourites: ["cake"] };
       revision++;
     },
   };
 }
+test("an open editor preserves a newer translation and never revives a deleted recipe", async ({
+  page,
+  context,
+}) => {
+  const { click, book, otherDevice } = await paired(page, context);
+  await click("Add recipe");
+  await click("Link");
+  await page.getByLabel("Translate Chinese during import").uncheck();
+  await page.getByLabel("Post link").fill("https://xhslink.com/o/Example");
+  await click("Import recipe");
+  await click("Save recipe");
+  await expect.poll(() => book().recipes.length).toBe(1);
+  await page.locator("article .card").first().click();
+  await click("Edit recipe");
+  await page.getByLabel("Minutes").fill("66");
+  otherDevice((b) =>
+    Object.assign(b.recipes[0], {
+      ingredients: ["500 克水"],
+      english: {
+        title: "Bread",
+        ingredients: ["500 g water"],
+        steps: ["Chill for 30 minutes."],
+      },
+    }),
+  );
+  const resume = async () =>
+    page.evaluate(() => window.dispatchEvent(new Event("online")));
+  const local = async () =>
+    page.evaluate(
+      () => JSON.parse(localStorage.getItem("savour.book.v1")!).recipes,
+    );
+  await resume();
+  await expect
+    .poll(async () => (await local())[0].ingredients[0])
+    .toBe("500 克水");
+  await click("Save recipe");
+  await expect.poll(() => book().recipes[0].minutes).toBe(66);
+  expect(book().recipes[0].ingredients).toEqual(["500 克水"]);
+  expect(book().recipes[0].english.ingredients).toEqual(["500 g water"]);
+  await page.locator("article .card").first().click();
+  await click("Edit recipe");
+  otherDevice((b) => (b.recipes = []));
+  await resume();
+  await expect.poll(async () => (await local()).length).toBe(0);
+  await click("Save recipe");
+  await expect(page.getByRole("alert")).toContainText("deleted");
+  expect(book().recipes).toHaveLength(0);
+  await click("Save a separate copy");
+  await expect.poll(() => book().recipes.length).toBe(1);
+});
+test("a cached older client dropping English before startup requires a choice", async ({
+  page,
+  context,
+}) => {
+  const { click, book } = await paired(page, context);
+  await click("Add recipe");
+  await click("Link");
+  await page.getByLabel("Post link").fill("https://xhslink.com/o/Example");
+  await click("Import recipe");
+  await click("Save recipe");
+  await expect.poll(() => book().recipes[0]?.english?.title).toBe("Mini bread");
+  await expect(
+    page.getByRole("button", { name: "Cookbook sync" }),
+  ).toHaveAttribute("title", "Synced");
+  await page.evaluate(() => {
+    const key = "savour.book.v1",
+      data = JSON.parse(localStorage.getItem(key)!);
+    delete data.recipes[0].english;
+    localStorage.setItem(key, JSON.stringify(data));
+  });
+  await page.reload();
+  await click("Cookbook sync");
+  await expect(page.getByText(/Changed · 迷你面包/)).toBeVisible();
+  expect(book().recipes[0].english.title).toBe("Mini bread");
+  await click("Use cloud version");
+  await click("Close");
+  await expect(page.getByText("Mini bread", { exact: true })).toBeVisible();
+});
 test("pair, save, reload, resolve a conflict and disconnect", async ({
   page,
   context,
@@ -226,7 +308,7 @@ test("unpaired link import explains pairing and keeps paste available", async ({
   await expect(page.getByLabel("Recipe text")).toBeVisible();
 });
 
-test("translate one saved recipe, switch while cooking and keep both texts after sync", async ({
+test("translate during import, switch while cooking and keep both texts after sync", async ({
   page,
   context,
 }) => {
@@ -237,20 +319,19 @@ test("translate one saved recipe, switch while cooking and keep both texts after
     .getByRole("textbox", { name: "Post link" })
     .fill("https://xhslink.com/o/Example");
   await click("Import recipe");
-  await click("Save recipe");
-  await page.getByText("迷你面包").first().click();
-  await page
-    .getByRole("button", { name: "Add English", exact: true })
-    .click({ timeout: 1800 });
-  await click("Translate with Azure");
+  await expect.poll(translations).toBe(1);
+  expect(book().recipes).toHaveLength(0);
   await expect(page.getByLabel("English title")).toHaveValue("Mini bread");
   await page.getByLabel("English title").fill("Mini loaf");
-  await click("Save English");
+  await click("Save recipe");
   await expect.poll(() => book().recipes[0]?.english?.title).toBe("Mini loaf");
+  expect(book().recipes[0].photo).toMatch(/^data:image\/jpeg;base64,/);
+  expect(book().recipes[0].thumbnail).toBeUndefined();
+  expect(book().recipes[0].estimatedMinutes).toBe(true);
+  expect(book().recipes[0].yieldPieces).toBe(6);
   expect(book().recipes[0].title).toBe("迷你面包");
   expect(book().recipes[0].ingredients).toEqual(["260 克水"]);
   expect(book().recipes[0].source).toBe("https://xhslink.com/o/Example");
-  await click("Close");
   await page.reload();
   await page.getByRole("searchbox").fill("迷你");
   await page.getByText("Mini loaf").first().click();
@@ -268,10 +349,25 @@ test("translate one saved recipe, switch while cooking and keep both texts after
   expect(translations()).toBe(1);
   await click("Edit recipe");
   await page.getByLabel("Minutes").fill("75");
+  await page
+    .getByRole("textbox", { name: "Ingredients", exact: true })
+    .fill("500 克水");
+  await page
+    .getByRole("textbox", { name: "Steps", exact: true })
+    .fill("冷藏60分钟");
   await click("Save recipe");
   await page.getByText("迷你面包").first().click();
   await click("English");
   await expect(page.getByRole("heading", { name: "Mini loaf" })).toBeVisible();
+  await expect(page.getByText("75 min", { exact: true })).toBeVisible();
+  await expect(page.getByText("Makes 6 pieces for 6 servings.")).toBeVisible();
+  await expect(page.getByText("500 g water", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Chill for 60 minutes.", { exact: true }),
+  ).toBeVisible();
+  await click("Add to shopping list");
+  await click("Shopping list");
+  await expect(page.getByText("500 g water", { exact: true })).toBeVisible();
 });
 test("free quota keeps the original and offers manual entry without retrying", async ({
   page,
@@ -284,20 +380,13 @@ test("free quota keeps the original and offers manual entry without retrying", a
     .getByRole("textbox", { name: "Post link" })
     .fill("https://xhslink.com/o/Example");
   await click("Import recipe");
-  await click("Save recipe");
-  await page.getByText("迷你面包").first().click();
-  await click("Add English");
-  await expect(page.getByText(/Azure Translator/)).toBeVisible({
-    timeout: 1800,
-  });
-  expect(translations()).toBe(0);
-  await click("Translate with Azure");
+  await expect.poll(translations).toBe(1);
   await expect(page.getByRole("alert")).toContainText("free quota");
   await expect(page.getByLabel("English title")).toBeEditable();
   await page.getByLabel("English title").fill("Bread");
-  await page.getByLabel("English ingredients").fill("260 g water");
-  await page.getByLabel("English steps").fill("Chill for 30 minutes.");
-  await click("Save English");
+  await page.getByLabel("English ingredient 1").fill("260 g water");
+  await page.getByLabel("English step 1").fill("Chill for 30 minutes.");
+  await click("Save recipe");
   await expect.poll(() => book().recipes[0]?.english?.title).toBe("Bread");
   expect(book().recipes[0].title).toBe("迷你面包");
   expect(translations()).toBe(1);

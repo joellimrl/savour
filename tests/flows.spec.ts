@@ -156,16 +156,17 @@ test("save English by hand without pairing, validate alignment and keep the orig
   await page
     .getByLabel("Recipe text")
     .fill("面包\nIngredients\n250 克面粉\nSteps\n搅拌均匀");
+  await page.getByLabel("Translate Chinese during import").uncheck();
   await click("Review recipe");
   await click("Save recipe");
   await page.getByText("面包").first().click();
   await click("Add English");
   await page.getByLabel("English title").fill("Bread");
-  await page.getByLabel("English ingredients").fill("250 g flour\nwater");
-  await page.getByLabel("English steps").fill("Stir well.");
+  await page.getByLabel("English ingredient 1").fill("250 g flour\nwater");
+  await page.getByLabel("English step 1").fill("Stir well.");
   await click("Save English");
   await expect(page.getByRole("alert")).toContainText("line");
-  await page.getByLabel("English ingredients").fill("250 g flour");
+  await page.getByLabel("English ingredient 1").fill("250 g flour");
   await click("Save English");
   await click("Close");
   await page.reload();
@@ -173,7 +174,7 @@ test("save English by hand without pairing, validate alignment and keep the orig
   await click("Original");
   await expect(page.getByText("搅拌均匀")).toBeVisible();
 });
-test("on-device option translates only on request and catches altered quantities", async ({
+test("on-device translation during paste keeps good lines and retries only missing rows", async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -208,18 +209,15 @@ test("on-device option translates only on request and catches altered quantities
     .getByLabel("Recipe text")
     .fill("面包\nIngredients\n250 克面粉\nSteps\n搅拌均匀");
   await click("Review recipe");
-  await click("Save recipe");
-  await page.getByText("面包").first().click();
-  await click("Add English");
-  await click("Translate on device");
+  await expect(page.getByLabel("English title")).toHaveValue("Bread");
   await expect(page.getByRole("alert")).toContainText("numbers");
-  await expect(page.getByLabel("English title")).toHaveValue("");
+  await page.getByLabel("English title").fill("My loaf");
   await click("Translate on device");
-  await expect(page.getByLabel("English ingredients")).toHaveValue(
+  await expect(page.getByLabel("English ingredient 1")).toHaveValue(
     "250 g flour",
   );
-  await click("Save English");
-  await expect(page.getByRole("heading", { name: "Bread" })).toBeVisible();
+  await click("Save recipe");
+  await expect(page.getByText("My loaf", { exact: true })).toBeVisible();
 });
 
 test("FairPrice opens only by choice, remembers product picks and leaves purchased items out", async ({

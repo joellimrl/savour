@@ -1,183 +1,395 @@
 import { useEffect, useRef, useState } from "react";
-import { canTranslateHere, translateHere } from "./onDevice";
 import { Languages } from "lucide-react";
-import { translateRecipe, SyncError } from "./device";
-import { lines, type Recipe, type RecipeText } from "./model";
+import { canTranslateHere, translateHere } from "./onDevice";
+import {
+  loadConnection,
+  translateRows,
+  SyncError,
+  type Script,
+} from "./device";
+import {
+  align,
+  batches,
+  checkEnglish,
+  flatten,
+  guessScript,
+  han,
+  unpack,
+  type Draft,
+} from "./bilingual";
+import { issue } from "./quantities.js";
+import { glossaryDraft } from "./glossary";
+import type { Recipe, RecipeText } from "./model";
 
+export function useEnglish(
+  source: RecipeText,
+  original?: Recipe | null,
+  resume?: RecipeText,
+) {
+  const [draft, setDraft] = useState<Draft | undefined>(() =>
+    resume
+      ? { source, english: resume }
+      : original?.english
+        ? { source: original, english: original.english }
+        : undefined,
+  );
+  const [online, setOnline] = useState(false);
+  const [local, setLocal] = useState(false);
+  const [manualScript, setScript] = useState<Script>();
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [showIssues, setShowIssues] = useState(false);
+  const [auto, setAuto] = useState(true);
+  const controller = useRef<AbortController | null>(null);
+  const script = manualScript ?? guessScript(flatten(source).join(""));
+  const raw = flatten(source);
+  const english = align(source, draft);
+  const values = flatten(english);
+  const hasChinese = raw.some(han);
+  const busy = !!status;
+  const problems = raw.map(
+    (line, i) =>
+      issue(line, values[i]) ||
+      (values[i].length > (i ? 4000 : 100) ? "Shorten this line." : ""),
+  );
+  useEffect(() => {
+    let live = true;
+    void loadConnection()
+      .then((c) => {
+        if (live) setOnline(!!c?.translation);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+      controller.current?.abort();
+    };
+  }, []);
+  useEffect(() => {
+    let live = true;
+    void canTranslateHere(script).then((ok) => {
+      if (live) setLocal(ok);
+    });
+    return () => {
+      live = false;
+    };
+  }, [script]);
+  function change(index: number, text: string) {
+    const changed = [...values];
+    changed[index] = text;
+    setDraft({ source, english: unpack(source, changed) });
+    setError("");
+  }
+  function stop() {
+    controller.current?.abort();
+    controller.current = null;
+    setStatus("");
+  }
+  async function translate(
+    onDevice: boolean,
+    input = source,
+    existing = english,
+    lang = script,
+  ) {
+    if (controller.current) return;
+    const lines = flatten(input),
+      next = flatten(existing);
+    const missing = lines.filter((s, i) => han(s) && !next[i].trim());
+    if (!missing.length) return;
+    const job = new AbortController();
+    controller.current = job;
+    setStatus("Translating…");
+    setError("");
+    try {
+      let rejected = false;
+      const groups = batches(missing);
+      for (const group of groups) {
+        const result = onDevice
+          ? await translateHere(group, lang, job.signal, setStatus)
+          : await translateRows(group, lang, job.signal);
+        job.signal.throwIfAborted();
+        const pairs = new Map(group.map((s, i) => [s, result[i]]));
+        lines.forEach((s, i) => {
+          if (next[i].trim() || !pairs.has(s)) return;
+          const en = pairs.get(s)?.trim() ?? "";
+          if (issue(s, en) || en.length > (i ? 4000 : 100)) {
+            rejected = true;
+            return;
+          }
+          next[i] = en;
+        });
+        setDraft({ source: input, english: unpack(input, next) });
+      }
+      if (rejected || !groups.length) {
+        setShowIssues(true);
+        setError(
+          "Some lines need review. Check numbers and units, then fill the missing English.",
+        );
+      }
+    } catch (e) {
+      if (!job.signal.aborted)
+        setError(
+          e instanceof SyncError
+            ? e.message
+            : "Translation interrupted. Your draft is still here.",
+        );
+    } finally {
+      if (controller.current === job) {
+        controller.current = null;
+        setStatus("");
+      }
+    }
+  }
+  function startImport(input: RecipeText) {
+    stop();
+    setDraft(undefined);
+    setError("");
+    setShowIssues(false);
+    const script = manualScript ?? guessScript(flatten(input).join(""));
+    if (!auto || !flatten(input).some(han)) return;
+    if (online || local) void translate(!online, input, align(input), script);
+    else setDraft({ source: input, english: glossaryDraft(input) });
+  }
+  function validate() {
+    setShowIssues(true);
+    return checkEnglish(source, english);
+  }
+  const preference = (
+    <div className="translation-choice">
+      <label className="ingredient">
+        <input
+          type="checkbox"
+          checked={auto}
+          onChange={(e) => setAuto(e.target.checked)}
+        />
+        Translate Chinese during import
+      </label>
+      {auto && (online || local) && (
+        <select
+          aria-label="Import source language"
+          value={manualScript ?? "auto"}
+          onChange={(e) =>
+            setScript(
+              e.target.value === "auto"
+                ? undefined
+                : (e.target.value as Script),
+            )
+          }
+        >
+          <option value="auto">Detect Chinese script</option>
+          <option value="zh-Hans">Simplified Chinese</option>
+          <option value="zh-Hant">Traditional Chinese</option>
+        </select>
+      )}
+      {auto && (
+        <small>
+          {online
+            ? "Chinese recipe lines go to Azure via cookbook sync."
+            : local
+              ? "Uses this device. A language pack may download."
+              : "An offline glossary fills familiar phrases. Enter any missing English yourself."}
+        </small>
+      )}
+    </div>
+  );
+  const pending = raw.some((s, i) => han(s) && !values[i].trim());
+  const missing = problems.filter(Boolean).length;
+  const controls = (
+    <div className="bilingual">
+      <div className="bilingual-heading">
+        <h3>English</h3>
+        <select
+          aria-label="Source language"
+          value={manualScript ?? "auto"}
+          disabled={busy}
+          onChange={(e) =>
+            setScript(
+              e.target.value === "auto"
+                ? undefined
+                : (e.target.value as Script),
+            )
+          }
+        >
+          <option value="auto">
+            Auto · {script === "zh-Hant" ? "Traditional" : "Simplified"}
+          </option>
+          <option value="zh-Hans">Simplified Chinese</option>
+          <option value="zh-Hant">Traditional Chinese</option>
+        </select>
+      </div>
+      {pending && !busy && (
+        <div className="translation-options">
+          {online && (
+            <>
+              <button
+                type="button"
+                className="secondary full"
+                onClick={() => translate(false)}
+              >
+                <Languages />
+                Translate with Azure
+              </button>
+              <small>
+                Only missing Chinese lines go to Azure via cookbook sync.
+              </small>
+            </>
+          )}
+          {local && (
+            <button
+              type="button"
+              className="secondary full"
+              onClick={() => translate(true)}
+            >
+              Translate on device
+            </button>
+          )}
+          {!local && !online && (
+            <small>
+              Fill any missing English below. Full translation needs a supported
+              browser or a paired Azure connection.
+            </small>
+          )}
+        </div>
+      )}
+      {busy && (
+        <div className="row">
+          <p role="status">{status}</p>
+          <button type="button" className="secondary" onClick={stop}>
+            Stop
+          </button>
+        </div>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <div className="review-count" aria-live="polite">
+        {missing ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setShowIssues(true);
+              document
+                .getElementById("review-line-" + problems.findIndex(Boolean))
+                ?.focus();
+            }}
+          >
+            Review {missing} {missing === 1 ? "line" : "lines"}
+          </button>
+        ) : (
+          "All lines filled"
+        )}{" "}
+        · Change quantities in the original.
+      </div>
+      {raw.map((s, i) => {
+        if (!s) return null;
+        const isIngredient = i > 0 && i <= source.ingredients.length;
+        const name =
+          i === 0
+            ? "title"
+            : isIngredient
+              ? "ingredient " + i
+              : "step " + (i - source.ingredients.length);
+        const id = "review-line-" + i;
+        const problem = (showIssues || values[i].trim()) && problems[i];
+        return (
+          <div key={i} className="translation-line">
+            <label htmlFor={id}>
+              <small>{name}</small>
+              <span lang={han(s) ? script : "en"}>{s}</span>
+            </label>
+            <div>
+              <textarea
+                id={id}
+                lang="en"
+                aria-label={"English " + name}
+                rows={i > source.ingredients.length ? 2 : 1}
+                value={values[i]}
+                readOnly={busy}
+                maxLength={i ? 4000 : 100}
+                aria-invalid={!!problem}
+                aria-describedby={problem ? id + "-error" : undefined}
+                onChange={(e) => change(i, e.target.value)}
+              />
+              {problem && (
+                <small id={id + "-error"} className="line-error">
+                  {problem}
+                </small>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+  return {
+    busy,
+    english,
+    validate,
+    controls,
+    preference,
+    startImport,
+    hasChinese,
+    auto,
+    stop,
+    showIssues,
+  };
+}
+
+// Recover a closed review only while its exact original is still in memory.
+const reviews = new WeakMap<Recipe, RecipeText>();
 export function EnglishEditor({
   recipe,
   save,
   cancel,
 }: {
   recipe: Recipe;
-  save: (english: RecipeText) => boolean;
+  save: (english: RecipeText) => string;
   cancel: () => void;
 }) {
-  const [title, setTitle] = useState(recipe.english?.title ?? "");
-  const [ingredients, setIngredients] = useState(
-    recipe.english?.ingredients.join("\n") ?? "",
-  );
-  const [steps, setSteps] = useState(recipe.english?.steps.join("\n") ?? "");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [local, setLocal] = useState(false);
-  const [progress, setProgress] = useState("");
+  const source = {
+    title: recipe.title,
+    ingredients: recipe.ingredients,
+    steps: recipe.steps,
+  };
+  const en = useEnglish(source, recipe, reviews.get(recipe));
   useEffect(() => {
-    if (!recipe.english) void canTranslateHere().then(setLocal);
-  }, [recipe]);
-  const pending = useRef<AbortController | null>(null);
-  useEffect(() => () => pending.current?.abort(), []);
-  async function translate(device = false) {
-    if (pending.current) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    setBusy(true);
-    setProgress("Translating…");
-    setError("");
-    try {
-      const result = device
-        ? await translateHere(recipe, controller.signal, setProgress)
-        : await translateRecipe(recipe, controller.signal);
-      if (controller.signal.aborted) return;
-      setTitle(result.title);
-      setIngredients(result.ingredients.join("\n"));
-      setSteps(result.steps.join("\n"));
-    } catch (e) {
-      if (!controller.signal.aborted)
-        setError(
-          e instanceof SyncError
-            ? e.message
-            : "Translation interrupted. Your original is unchanged.",
-        );
-    } finally {
-      if (!controller.signal.aborted) setBusy(false);
-      pending.current = null;
-    }
-  }
-  function submit() {
-    const english = {
-      title: title.trim(),
-      ingredients: lines(ingredients),
-      steps: lines(steps),
-    };
-    if (
-      !english.title ||
-      english.ingredients.length !== recipe.ingredients.length ||
-      english.steps.length !== recipe.steps.length ||
-      [...english.ingredients, ...english.steps].some((v) => v.length > 4000)
-    ) {
-      setError(
-        "Use one English line for each original ingredient and step, up to 4,000 characters per line.",
-      );
-      return;
-    }
-    if (!save(english))
-      setError(
-        "This recipe changed on another device. Reopen it before saving English.",
-      );
-    else cancel();
-  }
+    reviews.set(recipe, en.english);
+  }, [recipe, en.english]);
+  const [message, setMessage] = useState("");
   return (
     <form
       className="pad english-editor"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!busy) submit();
+        if (en.busy) return;
+        if (!en.validate()) {
+          setMessage("Review the highlighted lines before saving.");
+          return;
+        }
+        const error = save(en.english);
+        if (error) {
+          setMessage(error);
+          return;
+        }
+        reviews.delete(recipe);
+        cancel();
       }}
     >
       <h2 id="panel-title">
         {recipe.english ? "Edit English" : "Add English"}
       </h2>
-      <p>
-        Keep the original and save English alongside it. Check quantities, units
-        and temperatures before saving.
-      </p>
-      <details className="original-text">
-        <summary>Original · {recipe.title}</summary>
-        <ul>
-          {recipe.ingredients.map((s, i) => (
-            <li key={i}>{s}</li>
-          ))}
-        </ul>
-        <ol>
-          {recipe.steps.map((s, i) => (
-            <li key={i}>{s}</li>
-          ))}
-        </ol>
-      </details>
-      {!recipe.english && (
-        <div className="import-note">
-          <p>
-            Enter English below, or use Azure Translator’s free tier. Only
-            Chinese lines from the title, ingredients and steps are sent to
-            Azure when you tap the button.
-          </p>
-          <button
-            type="button"
-            className="secondary full"
-            disabled={busy || Boolean(title || ingredients || steps)}
-            onClick={() => translate()}
-          >
-            <Languages />
-            Translate with Azure
-          </button>
-          {local && (
-            <>
-              <button
-                type="button"
-                className="secondary full"
-                disabled={busy || Boolean(title || ingredients || steps)}
-                onClick={() => translate(true)}
-              >
-                Translate on device
-              </button>
-              <p>
-                On-device translation may download a language pack. Your recipe
-                stays on this device during translation.
-              </p>
-            </>
-          )}
-          {busy && <p role="status">{progress}</p>}
-        </div>
-      )}
-      {error && <p role="alert">{error}</p>}
-      <label>
-        English title
-        <input
-          maxLength={100}
-          required
-          readOnly={busy}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-      </label>
-      <label>
-        English ingredients <small>· {recipe.ingredients.length} lines</small>
-        <textarea
-          aria-label="English ingredients"
-          rows={4}
-          required
-          readOnly={busy}
-          value={ingredients}
-          onChange={(e) => setIngredients(e.target.value)}
-        />
-      </label>
-      <label>
-        English steps <small>· {recipe.steps.length} lines</small>
-        <textarea
-          aria-label="English steps"
-          rows={5}
-          required
-          readOnly={busy}
-          value={steps}
-          onChange={(e) => setSteps(e.target.value)}
-        />
-      </label>
+      {en.controls}
+      {message && <p role="alert">{message}</p>}
       <div className="actions">
-        <button className="secondary" type="button" onClick={cancel}>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            reviews.delete(recipe);
+            cancel();
+          }}
+        >
           Cancel
         </button>
-        <button className="primary" disabled={busy}>
+        <button disabled={en.busy} className="primary">
           Save English
         </button>
       </div>

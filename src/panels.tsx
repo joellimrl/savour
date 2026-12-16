@@ -1,8 +1,17 @@
 import { IngredientIcon } from "./IngredientIcon";
-import { EnglishEditor } from "./EnglishEditor";
+import { useRecipePhoto } from "./RecipePhoto";
+import { checkEnglish, han, guessScript } from "./bilingual";
+import { EnglishEditor, useEnglish } from "./EnglishEditor";
 import { LinkImport, ImportReview, PostLink } from "./LinkImport";
 import type { ImportedRecipe } from "./device";
-import { useRef, useEffect, useState, type ReactNode } from "react";
+import {
+  useRef,
+  useEffect,
+  useState,
+  useImperativeHandle,
+  type Ref,
+  type ReactNode,
+} from "react";
 import {
   X,
   Plus,
@@ -64,10 +73,11 @@ export function Dialog({
   );
 }
 type Actions = {
+  stale: boolean;
   recipe: Recipe;
   english: boolean;
   chooseLanguage: (english: boolean) => void;
-  saveEnglish: (text: RecipeText) => boolean;
+  saveEnglish: (text: RecipeText) => string;
   initial: number;
   plan: (meal: Meal) => void;
   shop: (recipe: Recipe, n: number) => void;
@@ -75,6 +85,7 @@ type Actions = {
   remove: () => void;
 };
 export function Detail({
+  stale,
   recipe: original,
   english,
   chooseLanguage,
@@ -88,11 +99,12 @@ export function Detail({
   const [n, setN] = useState(initial),
     [step, setStep] = useState(-1),
     [mode, setMode] = useState("view");
+  const usable = original.english && checkEnglish(original, original.english);
   const r =
-    english && original.english
+    english && usable && original.english
       ? { ...original, ...original.english }
       : original;
-  const languages = original.english ? (
+  const languages = usable ? (
     <div className="languages" role="group" aria-label="Recipe language">
       <button aria-pressed={!english} onClick={() => chooseLanguage(false)}>
         Original
@@ -117,7 +129,7 @@ export function Detail({
     ) ? (
     <button className="add-english" onClick={() => setMode("translate")}>
       <Languages />
-      Add English
+      {original.english ? "Review English" : "Add English"}
     </button>
   ) : null;
   if (mode === "translate")
@@ -128,9 +140,25 @@ export function Detail({
         cancel={() => setMode("view")}
       />
     );
-  const ingredients = r.ingredients.map((i) => scale(i, n / r.servings));
+  if (stale)
+    return (
+      <div className="pad" role="alert">
+        <h2 id="panel-title">Recipe updated</h2>
+        <p>Close and reopen this recipe to use the latest version.</p>
+      </div>
+    );
+  const ingredients = r.ingredients.map((i, j) =>
+    scale(i, n / r.servings, original.ingredients[j]),
+  );
+  const unscaled =
+    n !== r.servings &&
+    ingredients.some((line, i) => line === r.ingredients[i]);
   const last = step === r.steps.length - 1;
-  const title = <h2 id="panel-title">{r.title}</h2>;
+  const title = (
+    <h2 id="panel-title" lang={han(r.title) ? guessScript(r.title) : "en"}>
+      {r.title}
+    </h2>
+  );
   if (step >= 0)
     return (
       <div className="pad cook">
@@ -140,7 +168,12 @@ export function Detail({
           Step {step + 1} of {r.steps.length}
         </p>
         <progress value={step + 1} max={r.steps.length} />
-        <p className="instruction">{r.steps[step]}</p>
+        <p
+          lang={han(r.steps[step]) ? guessScript(r.steps[step]) : "en"}
+          className="instruction"
+        >
+          {r.steps[step]}
+        </p>
         <div className="actions">
           <button className="secondary" onClick={() => setStep(step - 1)}>
             <ArrowLeft />
@@ -156,6 +189,7 @@ export function Detail({
         </div>
         <details>
           <summary>Ingredients</summary>
+          {unscaled && <p>Check amounts marked to taste or left unscaled.</p>}
           {ingredients.map((i, j) => (
             <p key={j} className="cook-ingredient">
               <IngredientIcon
@@ -227,13 +261,16 @@ export function Detail({
     );
   return (
     <>
-      {r.image && <img src={r.image} className="cover" alt="" />}
+      {(r.image || r.photo) && (
+        <img src={r.image || r.photo} className="cover" alt="" />
+      )}
       <div className="pad">
         {title}
         {languages}
         <div className="row portions">
           <span className="meta">
             <Clock3 />
+            {r.estimatedMinutes ? "About " : ""}
             {r.minutes} min
           </span>
           <div className="row">
@@ -254,6 +291,12 @@ export function Detail({
             </button>
           </div>
         </div>
+        {r.yieldPieces && (
+          <p>
+            Makes {Number(((r.yieldPieces * n) / r.servings).toFixed(2))} pieces
+            for {n} {n === 1 ? "serving" : "servings"}.
+          </p>
+        )}
         <button className="primary full" onClick={() => setStep(0)}>
           <ChefHat />
           Start cooking
@@ -270,6 +313,7 @@ export function Detail({
         </div>
         <PostLink source={r.source} />
         <h3>Ingredients</h3>
+        {unscaled && <p>Check amounts marked to taste or left unscaled.</p>}
         {ingredients.map((i, j) => (
           <label className="ingredient" key={j}>
             <input type="checkbox" />
@@ -281,13 +325,15 @@ export function Detail({
                   : original.english?.ingredients[j]
               }
             />
-            <span>{i}</span>
+            <span lang={han(i) ? guessScript(i) : "en"}>{i}</span>
           </label>
         ))}
         <h3>Method</h3>
         <ol>
           {r.steps.map((s, i) => (
-            <li key={i}>{s}</li>
+            <li key={i} lang={han(s) ? guessScript(s) : "en"}>
+              {s}
+            </li>
           ))}
         </ol>
         {!r.image && (
@@ -304,25 +350,91 @@ export function Detail({
     </>
   );
 }
+export type WorkInProgress = {
+  post: ImportedRecipe | null;
+  draft: { title: string; ingredients: string; steps: string };
+  english: RecipeText;
+  includeEnglish: boolean;
+  photo?: string;
+  minutes: string;
+  servings: string;
+  pieces: string;
+  category: string;
+};
 export function Editor({
+  ref,
+  resume,
+  discard,
   recipe: r,
   save,
 }: {
+  ref: Ref<() => WorkInProgress | undefined>;
+  resume?: WorkInProgress;
+  discard: () => void;
   recipe: Recipe | null;
-  save: (r: Recipe) => void;
+  save: (r: Recipe, copy?: boolean) => string;
 }) {
   const [mode, setMode] = useState<"write" | "paste" | "link">("write"),
-    [post, setPost] = useState<ImportedRecipe | null>(null),
+    [post, setPost] = useState<ImportedRecipe | null>(resume?.post ?? null),
     [text, setText] = useState(""),
     [error, setError] = useState("");
-  const [draft, setDraft] = useState({
-    title: r?.title ?? "",
-    ingredients: r?.ingredients.join("\n") ?? "",
-    steps: r?.steps.join("\n") ?? "",
+  const form = useRef<HTMLFormElement>(null);
+  const [draft, setDraft] = useState(
+    resume?.draft ?? {
+      title: r?.title ?? "",
+      ingredients: r?.ingredients.join("\n") ?? "",
+      steps: r?.steps.join("\n") ?? "",
+    },
+  );
+  const sourceText = {
+    title: draft.title.trim(),
+    ingredients: lines(draft.ingredients),
+    steps: lines(draft.steps),
+  };
+  const en = useEnglish(sourceText, r, resume?.english);
+  const photo = useRecipePhoto(resume ? resume.photo : r?.photo);
+  const [includeEnglish, setIncludeEnglish] = useState(
+    resume?.includeEnglish ?? !!r?.english,
+  );
+  const [reviewEnglish, setReviewEnglish] = useState(!!resume);
+  const [importNumber, setImportNumber] = useState(0);
+  const defaults = importNumber ? undefined : resume;
+  useImperativeHandle(ref, () => () => {
+    if (
+      !form.current ||
+      !(post || draft.title || draft.ingredients || draft.steps || photo.photo)
+    )
+      return;
+    const data = new FormData(form.current);
+    const field = (key: string) => String(data.get(key) ?? "");
+    return {
+      post,
+      draft,
+      english: en.english,
+      includeEnglish,
+      photo: photo.photo,
+      minutes: field("minutes"),
+      servings: field("servings"),
+      category: field("category"),
+      pieces: field("pieces"),
+    };
   });
   function review(imported?: ImportedRecipe) {
     const parsed = imported ?? parseRecipe(text);
-    setPost(imported ?? null);
+    setImportNumber((n) => n + 1);
+    const input = {
+      title: parsed.title,
+      ingredients: parsed.ingredients,
+      steps: parsed.steps,
+    };
+    setIncludeEnglish(
+      en.auto && [...input.ingredients, ...input.steps, input.title].some(han),
+    );
+    en.startImport(input);
+    if (importNumber || post || !photo.photo)
+      photo.choose(imported?.thumbnail, true);
+    setReviewEnglish(true);
+    setPost(imported ? { ...imported, thumbnail: undefined } : null);
     setDraft({
       title: parsed.title,
       ingredients: parsed.ingredients.join("\n"),
@@ -334,6 +446,14 @@ export function Editor({
   return (
     <div className="pad">
       <h2 id="panel-title">{r ? "Edit recipe" : "Add recipe"}</h2>
+      {defaults && (
+        <div className="row review-count">
+          Draft resumed on this tab
+          <button type="button" onClick={discard}>
+            Discard draft
+          </button>
+        </div>
+      )}
       {!r && (
         <div className="actions modes">
           <button
@@ -359,6 +479,7 @@ export function Editor({
           </button>
         </div>
       )}
+      {mode !== "write" && en.preference}
       {mode === "link" && <LinkImport review={review} />}
       {mode === "paste" ? (
         <>
@@ -374,7 +495,7 @@ export function Editor({
             />
           </label>
           <p>
-            Start with the title. Use “Ingredients” and “Steps” headings, with
+            Start with the title. Use Ingredients / Steps or 食材 / 做法, with
             one item per line.
           </p>
           <button
@@ -387,11 +508,15 @@ export function Editor({
         </>
       ) : null}
       <form
-        key={post?.source ?? "manual"}
+        ref={form}
+        key={importNumber}
         hidden={mode !== "write"}
         onSubmit={(e) => {
           e.preventDefault();
-          const data = new FormData(e.currentTarget);
+          const data = new FormData(
+            e.currentTarget,
+            (e.nativeEvent as SubmitEvent).submitter,
+          );
           const ingredients = lines(draft.ingredients),
             steps = lines(draft.steps);
           if (!draft.title.trim() || !ingredients.length || !steps.length) {
@@ -409,42 +534,44 @@ export function Editor({
             );
             return;
           }
-          const english = data.has("removeEnglish") ? undefined : r?.english;
-          if (
-            english &&
-            (ingredients.length !== english.ingredients.length ||
-              steps.length !== english.steps.length)
-          ) {
+          if (en.busy || photo.busy) return;
+          if (includeEnglish && !en.validate()) {
+            setReviewEnglish(true);
             setError(
-              "The English version has a different line count. Match the original count or remove English before saving.",
+              "Check the highlighted English lines, or choose to save only the original.",
             );
             return;
           }
+          const english = includeEnglish ? en.english : undefined;
           const source = r?.source ?? post?.source;
-          save({
-            ...(source ? { source } : {}),
-            ...(english ? { english } : {}),
-            title: draft.title.trim(),
-            ingredients,
-            steps,
-            category: data.get("category") as Category,
-            servings: Number(data.get("servings")),
-            minutes: Number(data.get("minutes")),
-            id: r?.id ?? "local-" + Date.now(),
-          });
+          const pieces = Number(data.get("pieces"));
+          const timing = r ?? post;
+          setError(
+            save(
+              {
+                ...(pieces ? { yieldPieces: pieces } : {}),
+                ...(timing?.estimatedMinutes &&
+                timing.minutes === Number(data.get("minutes"))
+                  ? { estimatedMinutes: true }
+                  : {}),
+                ...(source ? { source } : {}),
+                ...(english ? { english } : {}),
+                ...(photo.photo ? { photo: photo.photo } : {}),
+                title: draft.title.trim(),
+                ingredients,
+                steps,
+                category: data.get("category") as Category,
+                servings: Number(data.get("servings")),
+                minutes: Number(data.get("minutes")),
+                id: r?.id ?? "local-" + Date.now(),
+              },
+              data.has("copy"),
+            ),
+          );
         }}
       >
         {post && <ImportReview post={post} />}
-        {r?.english && (
-          <div className="import-note">
-            You’re editing the original. Review English separately if the text
-            changes.
-            <label className="ingredient">
-              <input type="checkbox" name="removeEnglish" />
-              Remove the saved English version
-            </label>
-          </div>
-        )}
+        {photo.control}
         <label>
           Recipe name
           <input
@@ -457,7 +584,10 @@ export function Editor({
         <div className="fields">
           <label>
             Category
-            <select name="category" defaultValue={r?.category ?? "Dinner"}>
+            <select
+              name="category"
+              defaultValue={defaults?.category ?? r?.category ?? "Dinner"}
+            >
               {categories.map((c) => (
                 <option key={c}>{c}</option>
               ))}
@@ -471,7 +601,10 @@ export function Editor({
               min="1"
               max="9999"
               required
-              defaultValue={post ? (post.minutes ?? "") : (r?.minutes ?? 20)}
+              defaultValue={
+                defaults?.minutes ??
+                (post ? (post.minutes ?? "") : (r?.minutes ?? 20))
+              }
             />
           </label>
           <label>
@@ -482,10 +615,30 @@ export function Editor({
               min="1"
               max="100"
               required
-              defaultValue={post ? (post.servings ?? "") : (r?.servings ?? 2)}
+              defaultValue={
+                defaults?.servings ??
+                (post ? (post.servings ?? "") : (r?.servings ?? 2))
+              }
             />
           </label>
         </div>
+        {(r?.yieldPieces || post?.portionYield || post?.yieldPieces) && (
+          <label>
+            Pieces per batch
+            <input
+              type="number"
+              min="1"
+              max="100"
+              name="pieces"
+              defaultValue={
+                defaults?.pieces ??
+                r?.yieldPieces ??
+                post?.yieldPieces ??
+                post?.servings
+              }
+            />
+          </label>
+        )}
         <label>
           Ingredients
           <textarea
@@ -508,8 +661,47 @@ export function Editor({
             onChange={(e) => setDraft({ ...draft, steps: e.target.value })}
           />
         </label>
+        {(en.hasChinese || r?.english || includeEnglish) && (
+          <div className="english-section">
+            <label className="ingredient">
+              <input
+                type="checkbox"
+                checked={includeEnglish}
+                disabled={en.busy}
+                onChange={(e) => {
+                  setIncludeEnglish(e.target.checked);
+                  setReviewEnglish(true);
+                  setError("");
+                }}
+              />
+              Save English alongside the original
+            </label>
+            {!includeEnglish && r?.english && (
+              <p role="alert">Saving will remove the English version.</p>
+            )}
+            {includeEnglish && (
+              <details
+                open={reviewEnglish}
+                onToggle={(e) => setReviewEnglish(e.currentTarget.open)}
+              >
+                <summary>
+                  Review English · {sourceText.ingredients.length} ingredients,{" "}
+                  {sourceText.steps.length} steps
+                </summary>
+                {en.controls}
+              </details>
+            )}
+          </div>
+        )}
         {error && <p role="alert">{error}</p>}
-        <button className="primary full">Save recipe</button>
+        {error.startsWith("This recipe changed") && (
+          <button className="secondary full" name="copy">
+            Save a separate copy
+          </button>
+        )}
+        <button disabled={en.busy || photo.busy} className="primary full">
+          {en.busy ? "Translating…" : "Save recipe"}
+        </button>
       </form>
     </div>
   );
