@@ -8,12 +8,13 @@ import {
 } from "node:crypto";
 test.use({ serviceWorkers: "block" });
 import type { BrowserContext, Page } from "@playwright/test";
-async function paired(page: Page, context: BrowserContext) {
+async function paired(page: Page, context: BrowserContext, quota = false) {
   const id = randomBytes(8).toString("hex");
   const key = "sb_" + id + "_" + randomBytes(32).toString("base64url");
   let device: KeyObject | undefined,
     revision = 0,
     data: any = null,
+    translateCalls = 0,
     offline = false;
   // Isolate the test double from the production host, even if routing is disabled.
   await context.addInitScript(() => {
@@ -71,6 +72,20 @@ async function paired(page: Page, context: BrowserContext) {
     )
       return reply({}, 403);
     if (path.endsWith("/device")) return reply({ keyId: id, name: body.name });
+    if (path.endsWith("/translate")) {
+      expect(Object.keys(body).sort()).toEqual([
+        "ingredients",
+        "steps",
+        "title",
+      ]);
+      translateCalls++;
+      if (quota) return reply({ code: "free_quota" }, 429);
+      return reply({
+        title: "Mini bread",
+        ingredients: ["260 g water"],
+        steps: ["Chill for 30 minutes."],
+      });
+    }
     if (path.endsWith("/import")) {
       if (method !== "POST") return reply({}, 405);
       if (body.url.includes("blocked")) return reply({}, 422);
@@ -84,6 +99,14 @@ async function paired(page: Page, context: BrowserContext) {
         steps: chinese ? ["冷藏30分钟"] : ["Lay out the pastry."],
         caption: chinese ? "水260克" : "Original caption",
         videoText: chinese,
+        ...(chinese
+          ? {
+              minutes: 55,
+              servings: 6,
+              estimatedMinutes: true,
+              portionYield: true,
+            }
+          : {}),
       });
     }
     if (method === "GET") return reply({ data, revision });
@@ -102,6 +125,7 @@ async function paired(page: Page, context: BrowserContext) {
   return {
     click,
     book: () => data,
+    translations: () => translateCalls,
     offline: (state: boolean) => {
       offline = state;
     },
@@ -181,6 +205,9 @@ test("import a post into review, edit, save and reopen the original source", asy
   await url.fill("面包 https://xhslink.com/o/Example 打开小红书");
   await click("Import recipe");
   await expect(page.getByLabel("Recipe name")).toHaveValue("迷你面包");
+  await expect(page.getByLabel("Minutes", { exact: true })).toHaveValue("55");
+  await expect(page.getByLabel("Servings", { exact: true })).toHaveValue("6");
+  await expect(page.getByText(/timed steps/i)).toBeVisible();
   await expect(
     page.getByRole("textbox", { name: "Steps", exact: true }),
   ).toHaveValue("冷藏30分钟");
@@ -197,4 +224,81 @@ test("unpaired link import explains pairing and keeps paste available", async ({
   await expect(page.getByText(/pair this browser/i)).toBeVisible();
   await page.getByRole("button", { name: "Paste text" }).click();
   await expect(page.getByLabel("Recipe text")).toBeVisible();
+});
+
+test("translate one saved recipe, switch while cooking and keep both texts after sync", async ({
+  page,
+  context,
+}) => {
+  const { click, book, offline, translations } = await paired(page, context);
+  await click("Add recipe");
+  await click("Link");
+  await page
+    .getByRole("textbox", { name: "Post link" })
+    .fill("https://xhslink.com/o/Example");
+  await click("Import recipe");
+  await click("Save recipe");
+  await page.getByText("迷你面包").first().click();
+  await page
+    .getByRole("button", { name: "Add English", exact: true })
+    .click({ timeout: 1800 });
+  await click("Translate with Azure");
+  await expect(page.getByLabel("English title")).toHaveValue("Mini bread");
+  await page.getByLabel("English title").fill("Mini loaf");
+  await click("Save English");
+  await expect.poll(() => book().recipes[0]?.english?.title).toBe("Mini loaf");
+  expect(book().recipes[0].title).toBe("迷你面包");
+  expect(book().recipes[0].ingredients).toEqual(["260 克水"]);
+  expect(book().recipes[0].source).toBe("https://xhslink.com/o/Example");
+  await click("Close");
+  await page.reload();
+  await page.getByRole("searchbox").fill("迷你");
+  await page.getByText("Mini loaf").first().click();
+  offline(true);
+  await click("Increase servings");
+  await expect(page.getByText(/g water$/).first()).toBeVisible();
+  await click("Start cooking");
+  await expect(page.getByText("Chill for 30 minutes.")).toBeVisible();
+  await click("Original");
+  await expect(page.getByText("冷藏30分钟")).toBeVisible();
+  await click("English");
+  await click("Finish cooking");
+  await click("Original");
+  await expect(page.getByText(/克水$/).first()).toBeVisible();
+  expect(translations()).toBe(1);
+  await click("Edit recipe");
+  await page.getByLabel("Minutes").fill("75");
+  await click("Save recipe");
+  await page.getByText("迷你面包").first().click();
+  await click("English");
+  await expect(page.getByRole("heading", { name: "Mini loaf" })).toBeVisible();
+});
+test("free quota keeps the original and offers manual entry without retrying", async ({
+  page,
+  context,
+}) => {
+  const { click, translations, book } = await paired(page, context, true);
+  await click("Add recipe");
+  await click("Link");
+  await page
+    .getByRole("textbox", { name: "Post link" })
+    .fill("https://xhslink.com/o/Example");
+  await click("Import recipe");
+  await click("Save recipe");
+  await page.getByText("迷你面包").first().click();
+  await click("Add English");
+  await expect(page.getByText(/Azure Translator/)).toBeVisible({
+    timeout: 1800,
+  });
+  expect(translations()).toBe(0);
+  await click("Translate with Azure");
+  await expect(page.getByRole("alert")).toContainText("free quota");
+  await expect(page.getByLabel("English title")).toBeEditable();
+  await page.getByLabel("English title").fill("Bread");
+  await page.getByLabel("English ingredients").fill("260 g water");
+  await page.getByLabel("English steps").fill("Chill for 30 minutes.");
+  await click("Save English");
+  await expect.poll(() => book().recipes[0]?.english?.title).toBe("Bread");
+  expect(book().recipes[0].title).toBe("迷你面包");
+  expect(translations()).toBe(1);
 });

@@ -1,13 +1,16 @@
 export const categories = ["Breakfast", "Lunch", "Dinner", "Dessert"] as const;
 export type Category = (typeof categories)[number];
-export type Recipe = {
-  id: string;
+export type RecipeText = {
   title: string;
+  ingredients: string[];
+  steps: string[];
+};
+export type Recipe = RecipeText & {
+  id: string;
+  english?: RecipeText;
   category: Category;
   minutes: number;
   servings: number;
-  ingredients: string[];
-  steps: string[];
   image?: string;
   source?: string;
 };

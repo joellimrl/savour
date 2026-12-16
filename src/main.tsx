@@ -11,6 +11,7 @@ import {
   Search,
   X,
   LayoutGrid,
+  List,
   Coffee,
   Sun,
   Moon,
@@ -28,6 +29,7 @@ import {
   scale,
   categories,
   type Recipe,
+  type RecipeText,
   type Book,
   type Meal,
 } from "./model";
@@ -66,7 +68,43 @@ function Photo({ recipe: r }: { recipe: Recipe }) {
 }
 function App() {
   const [market, setMarket] = useState(false);
+  const [compact, setCompact] = useState(() => {
+    try {
+      return localStorage.getItem("savour.layout") === "list";
+    } catch {
+      return false;
+    }
+  });
+  function changeView() {
+    setCompact(!compact);
+    try {
+      localStorage.setItem("savour.layout", compact ? "grid" : "list");
+    } catch {
+      /* session only */
+    }
+  }
   const [book, setBook] = useState(readBook);
+  const [englishIds, setEnglishIds] = useState<string[]>(() => {
+    try {
+      const ids = JSON.parse(localStorage.getItem("savour.english") ?? "[]");
+      return Array.isArray(ids) ? ids : [];
+    } catch {
+      return [];
+    }
+  });
+  function chooseLanguage(id: string, english: boolean) {
+    const next = englishIds.filter((v) => v !== id);
+    if (english) next.push(id);
+    setEnglishIds(next);
+    try {
+      localStorage.setItem("savour.english", JSON.stringify(next));
+    } catch {
+      /* session only */
+    }
+  }
+  function display(r: Recipe): Recipe {
+    return r.english && englishIds.includes(r.id) ? { ...r, ...r.english } : r;
+  }
   const [tab, setTab] = useState<(typeof tabs)[number]>("Recipes");
   const [filter, setFilter] = useState(filters[0]),
     [query, setQuery] = useState(""),
@@ -128,7 +166,21 @@ function App() {
     reset();
     notify("Recipe saved");
   }
+  function saveEnglish(original: Recipe, english: RecipeText) {
+    if (book.recipes.find((r) => r.id === original.id) !== original)
+      return false;
+    const revised = { ...original, english };
+    setBook({
+      ...book,
+      recipes: book.recipes.map((r) => (r.id === original.id ? revised : r)),
+    });
+    setDetail((current) => current && { ...current, r: revised });
+    chooseLanguage(original.id, true);
+    notify("English saved alongside the original");
+    return true;
+  }
   function remove(id: string) {
+    chooseLanguage(id, false);
     setBook({
       ...book,
       recipes: book.recipes.filter((r) => r.id !== id),
@@ -151,14 +203,19 @@ function App() {
       (filter === filters[0] ||
         r.category === filter ||
         (filter === filters[1] && book.favourites.includes(r.id))) &&
-      [r.title, ...r.ingredients]
+      [
+        r.title,
+        ...r.ingredients,
+        r.english?.title,
+        ...(r.english?.ingredients ?? []),
+      ]
         .join(" ")
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
   if (sort === "Quickest first") visible.sort((a, b) => a.minutes - b.minutes);
   if (sort === "Name (A–Z)")
-    visible.sort((a, b) => a.title.localeCompare(b.title));
+    visible.sort((a, b) => display(a).title.localeCompare(display(b).title));
   const { groceries, meals } = book;
   const done = groceries.filter((i) => i.done).length;
   return (
@@ -247,24 +304,34 @@ function App() {
                   );
                 })}
               </div>
-              <label className="sort">
-                <ArrowDownWideNarrow />
-                <span>{sort}</span>
-                <ChevronDown />
-                <select
-                  aria-label="Sort recipes"
-                  value={sort}
-                  onChange={(e) => setSort(e.target.value)}
+              <div className="view-options">
+                <label className="sort">
+                  <ArrowDownWideNarrow />
+                  <span>{sort}</span>
+                  <ChevronDown />
+                  <select
+                    aria-label="Sort recipes"
+                    value={sort}
+                    onChange={(e) => setSort(e.target.value)}
+                  >
+                    {["Recently added", "Quickest first", "Name (A–Z)"].map(
+                      (s) => (
+                        <option key={s}>{s}</option>
+                      ),
+                    )}
+                  </select>
+                </label>
+                <button
+                  className="view-toggle"
+                  onClick={changeView}
+                  aria-label={compact ? "Grid view" : "List view"}
+                  title={compact ? "Grid view" : "List view"}
                 >
-                  {["Recently added", "Quickest first", "Name (A–Z)"].map(
-                    (s) => (
-                      <option key={s}>{s}</option>
-                    ),
-                  )}
-                </select>
-              </label>
+                  {compact ? <LayoutGrid /> : <List />}
+                </button>
+              </div>
             </div>
-            <div className="grid">
+            <div className={compact ? "compact-recipes" : "grid"}>
               {visible.map((r) => {
                 const fav = book.favourites.includes(r.id);
                 return (
@@ -273,10 +340,12 @@ function App() {
                       className="card"
                       onClick={() => setDetail({ r, n: r.servings })}
                     >
-                      <span className="photo">
-                        <Photo recipe={r} />
-                      </span>
-                      <strong>{r.title}</strong>
+                      {!compact && (
+                        <span className="photo">
+                          <Photo recipe={r} />
+                        </span>
+                      )}
+                      <strong>{display(r).title}</strong>
                       <span className="meta">
                         <Clock3 />
                         {r.minutes} min
@@ -291,7 +360,7 @@ function App() {
                       className="heart round"
                       aria-pressed={fav}
                       aria-label={
-                        (fav ? "Unfavourite " : "Favourite ") + r.title
+                        (fav ? "Unfavourite " : "Favourite ") + display(r).title
                       }
                       onClick={() => toggle(r.id)}
                     >
@@ -358,14 +427,14 @@ function App() {
                     <button onClick={() => setDetail({ r, n: m.portions })}>
                       <Photo recipe={r} />
                       <span>
-                        {r.title}
+                        {display(r).title}
                         <small>{m.portions} servings</small>
                       </span>
                     </button>
                     <button
                       aria-label="Add to shopping list"
                       title="Add to shopping list"
-                      onClick={() => shop(r, m.portions)}
+                      onClick={() => shop(display(r), m.portions)}
                     >
                       <ShoppingCart />
                     </button>
@@ -493,13 +562,16 @@ function App() {
       </main>
       {market && (
         <Dialog close={() => setMarket(false)}>
-          <FairPrice items={groceries} />
+          <FairPrice items={groceries} recipes={book.recipes} />
         </Dialog>
       )}
       {detail && (
         <Dialog close={() => setDetail(null)}>
           <Detail
             recipe={detail.r}
+            english={englishIds.includes(detail.r.id)}
+            chooseLanguage={(english) => chooseLanguage(detail.r.id, english)}
+            saveEnglish={(translation) => saveEnglish(detail.r, translation)}
             initial={detail.n}
             plan={plan}
             shop={shop}

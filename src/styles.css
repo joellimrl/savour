@@ -915,6 +915,132 @@ summary {
   }
 }
 
+.view-options {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: none;
+}
+.view-toggle {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  color: var(--green);
+  background: white;
+}
+.compact-recipes article {
+  border-top: 1px solid var(--line);
+}
+.compact-recipes article:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.compact-recipes .card {
+  min-height: 70px;
+  padding: 14px 54px 14px 0;
+  border-radius: 5px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.compact-recipes .card strong {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+.compact-recipes .meta {
+  flex: none;
+  flex-wrap: wrap;
+}
+.compact-recipes .heart {
+  top: 50%;
+  transform: translateY(-50%);
+  right: 0;
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+.compact-recipes .heart[aria-pressed="true"] {
+  color: #d34540;
+}
+@media (max-width: 790px) {
+  .compact-recipes .card {
+    display: block;
+    padding: 13px 46px 13px 0;
+  }
+  .compact-recipes .card strong {
+    margin-bottom: 5px;
+  }
+  .compact-recipes .meta {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .compact-recipes .meta svg {
+    height: 15px;
+    width: 15px;
+  }
+  .toolbar {
+    gap: 10px;
+  }
+  .view-options {
+    gap: 6px;
+  }
+}
+
+.languages,
+.add-english {
+  margin-top: 15px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  color: var(--green);
+}
+.languages {
+  padding: 4px;
+  background: var(--light);
+  border-radius: 25px;
+}
+.languages button,
+.add-english {
+  min-height: 40px;
+  border-radius: 20px;
+  padding: 0 15px;
+}
+.add-english {
+  background: var(--light);
+  gap: 7px;
+}
+.languages button[aria-pressed="true"] {
+  background: var(--green);
+  color: white;
+}
+.languages button:last-child {
+  padding: 0 11px;
+}
+.languages svg {
+  width: 17px;
+  height: 17px;
+}
+.english-editor .import-note button {
+  margin-top: 12px;
+}
+.original-text {
+  overflow-wrap: anywhere;
+  margin-bottom: 16px;
+}
+.original-text summary {
+  margin: 0;
+  padding: 10px 0;
+}
+.english-editor small {
+  font-weight: 500;
+  color: var(--muted);
+}
+
 .ingredient-icon {
   width: 32px;
   height: 32px;

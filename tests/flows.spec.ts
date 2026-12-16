@@ -120,6 +120,108 @@ test("filter and sort the cookbook", async ({ page }) => {
   );
 });
 
+test("compact list keeps the layout choice and recipe controls", async ({
+  page,
+}) => {
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await page.goto("/");
+  await button("List view").click({ timeout: 1800 });
+  await expect(page.locator("article img, article .placeholder")).toHaveCount(
+    0,
+  );
+  await expect(page.locator("article")).toHaveCount(12);
+  expect(
+    (await page.locator("article").first().boundingBox())!.height,
+  ).toBeLessThan(105);
+  await button("Favourite Basil Pesto Farfalle").click();
+  await page.reload();
+  await expect(button("Grid view")).toBeVisible();
+  await expect(page.locator("article .photo")).toHaveCount(0);
+  await page.getByRole("searchbox").fill("farfalle");
+  await expect(page.locator("article")).toHaveCount(1);
+  await page.getByText("Basil Pesto Farfalle").first().click();
+  await button("Close").click();
+  await button("Grid view").click();
+  await expect(page.locator("article img")).toHaveCount(1);
+});
+test("save English by hand without pairing, validate alignment and keep the original", async ({
+  page,
+}) => {
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click({ timeout: 2500 });
+  await page.goto("/");
+  await click("Add recipe");
+  await click("Paste text");
+  await page
+    .getByLabel("Recipe text")
+    .fill("面包\nIngredients\n250 克面粉\nSteps\n搅拌均匀");
+  await click("Review recipe");
+  await click("Save recipe");
+  await page.getByText("面包").first().click();
+  await click("Add English");
+  await page.getByLabel("English title").fill("Bread");
+  await page.getByLabel("English ingredients").fill("250 g flour\nwater");
+  await page.getByLabel("English steps").fill("Stir well.");
+  await click("Save English");
+  await expect(page.getByRole("alert")).toContainText("line");
+  await page.getByLabel("English ingredients").fill("250 g flour");
+  await click("Save English");
+  await click("Close");
+  await page.reload();
+  await page.getByText("Bread", { exact: true }).first().click();
+  await click("Original");
+  await expect(page.getByText("搅拌均匀")).toBeVisible();
+});
+test("on-device option translates only on request and catches altered quantities", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    let attempt = 0;
+    Object.defineProperty(window, "Translator", {
+      configurable: true,
+      value: {
+        availability: async () => "downloadable",
+        create: async () => {
+          attempt++;
+          return {
+            destroy() {},
+            translate: async (line: string) =>
+              line === "面包"
+                ? "Bread"
+                : line === "搅拌均匀"
+                  ? "Stir well."
+                  : attempt === 1
+                    ? "50 g flour"
+                    : "250 g flour",
+          };
+        },
+      },
+    });
+  });
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click({ timeout: 2500 });
+  await page.goto("/");
+  await click("Add recipe");
+  await click("Paste text");
+  await page
+    .getByLabel("Recipe text")
+    .fill("面包\nIngredients\n250 克面粉\nSteps\n搅拌均匀");
+  await click("Review recipe");
+  await click("Save recipe");
+  await page.getByText("面包").first().click();
+  await click("Add English");
+  await click("Translate on device");
+  await expect(page.getByRole("alert")).toContainText("numbers");
+  await expect(page.getByLabel("English title")).toHaveValue("");
+  await click("Translate on device");
+  await expect(page.getByLabel("English ingredients")).toHaveValue(
+    "250 g flour",
+  );
+  await click("Save English");
+  await expect(page.getByRole("heading", { name: "Bread" })).toBeVisible();
+});
+
 test("FairPrice opens only by choice, remembers product picks and leaves purchased items out", async ({
   page,
 }) => {

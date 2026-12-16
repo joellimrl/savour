@@ -1,5 +1,5 @@
 import { createStore, get, set, del, update } from "idb-keyval";
-import type { Book } from "./model";
+import type { Book, RecipeText } from "./model";
 
 let syncUrl: string | undefined = import.meta.env.VITE_SYNC_URL;
 async function endpoint() {
@@ -88,6 +88,31 @@ async function request<T>(
     signal: signal ?? AbortSignal.timeout(15000),
   });
   if (!res.ok) {
+    if (path === "translate") {
+      if (
+        res.status === 429 &&
+        (await res.json().catch(() => null))?.code === "free_quota"
+      ) {
+        throw new SyncError(
+          429,
+          "Azure’s free quota is used up. Enter English manually or try on-device translation if available.",
+        );
+      }
+      const messages: Record<number, string> = {
+        400: "Check that the recipe contains Chinese text and fits within 8,000 characters and 200 lines.",
+        401: "Pair this browser with a new key to translate online.",
+        403: "This device needs translation access. Sync, then pair with a fresh key.",
+        404: "Online translation is unavailable. You can enter English below.",
+        422: "The translation did not match the original lines or numbers. Check the original or enter English below.",
+        429: "Please wait a minute before translating again.",
+        503: "Azure’s free tier could not be verified. Enter English manually or try on-device translation if available.",
+      };
+      throw new SyncError(
+        res.status,
+        messages[res.status] ??
+          "Translation failed. Try again or enter English below.",
+      );
+    }
     if (path === "import") {
       const messages: Record<number, string> = {
         400: "Paste one Instagram or Xiaohongshu post link.",
@@ -163,6 +188,10 @@ export type ImportedRecipe = {
   source: string;
   caption: string;
   videoText: boolean;
+  minutes?: number;
+  servings?: number;
+  estimatedMinutes?: boolean;
+  portionYield?: boolean;
   frameText?: string;
 };
 export async function importRecipe(url: string, signal: AbortSignal) {
@@ -175,5 +204,24 @@ export async function importRecipe(url: string, signal: AbortSignal) {
     "import",
     { url },
     AbortSignal.any([signal, AbortSignal.timeout(65000)]),
+  );
+}
+
+export async function translateRecipe(
+  { title, ingredients, steps }: RecipeText,
+  signal: AbortSignal,
+) {
+  const device = await loadConnection();
+  if (!device)
+    throw new SyncError(
+      401,
+      "Pair this browser for online translation, or enter English below.",
+    );
+  return request<RecipeText>(
+    device,
+    "POST",
+    "translate",
+    { title, ingredients, steps },
+    AbortSignal.any([signal, AbortSignal.timeout(33000)]),
   );
 }

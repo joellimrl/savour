@@ -1,6 +1,6 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { ExternalLink, Pencil, Search, Link2, Copy, Check } from "lucide-react";
-import type { Grocery } from "./model";
+import type { Grocery, Recipe } from "./model";
 import { ingredient, productUrl, remainingText, searchUrl } from "./shopping";
 import { IngredientIcon } from "./IngredientIcon";
 
@@ -113,7 +113,13 @@ function EditMatch({
     </form>
   );
 }
-export function FairPrice({ items }: { items: Grocery[] }) {
+export function FairPrice({
+  items,
+  recipes,
+}: {
+  items: Grocery[];
+  recipes: Recipe[];
+}) {
   const [matches, setMatches] = useState(readMatches);
   const [edit, setEdit] = useState<string>();
   const [message, setMessage] = useState("");
@@ -121,6 +127,19 @@ export function FairPrice({ items }: { items: Grocery[] }) {
   const [manual, setManual] = useState(false);
   const remaining = items.filter((item) => !item.done);
   const text = remainingText(items);
+  // Look up user-saved English lines without contacting a translation service.
+  const translations = useMemo(() => {
+    const translations = new Map<string, string>();
+    for (const r of recipes) {
+      if (!r.english) continue;
+      r.ingredients.forEach((line, i) => {
+        const { term } = ingredient(line);
+        if (/\p{Script=Han}/u.test(term) && r.english?.ingredients[i])
+          translations.set(term, ingredient(r.english.ingredients[i]).term);
+      });
+    }
+    return translations;
+  }, [recipes]);
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
@@ -175,7 +194,7 @@ export function FairPrice({ items }: { items: Grocery[] }) {
       {remaining.map(({ text }, i) => {
         const key = ingredient(text).term;
         const match = matches.get(key) ?? {
-          term: key,
+          term: translations.get(key) ?? key,
         };
         const url = match.url ?? searchUrl(match.term);
         if (edit === text)

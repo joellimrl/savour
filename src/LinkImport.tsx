@@ -154,7 +154,21 @@ export function ImportReview({ post }: { post: ImportedRecipe }) {
         {post.videoText
           ? "Video text can contain errors. Check the wording and quantities."
           : "Check the caption for missing details."}{" "}
-        Confirm the time and servings.
+        {post.estimatedMinutes && (
+          <>
+            The timed steps add up to about {post.minutes} min. Check for
+            missing or overlapping times.{" "}
+          </>
+        )}
+        {post.portionYield && (
+          <>
+            The recipe makes {post.servings} pieces. Adjust servings if you
+            serve several per person.{" "}
+          </>
+        )}
+        {(!post.minutes || !post.servings) && (
+          <>Fill in any missing time or serving count.</>
+        )}
       </p>
       {(!post.steps.length || !post.ingredients.length) && (
         <p>Some details are missing. Fill them in before saving.</p>

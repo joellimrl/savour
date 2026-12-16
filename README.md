@@ -16,13 +16,21 @@ On a paired device, choose **Add recipe → Link** and paste an Instagram post o
 
 Only the link is sent for processing. The importer reads the public caption. When ingredients or directions are missing, it can also read on-screen text from up to the first two minutes of a public MP4 (32 MiB maximum). This can take about a minute. Private posts, login prompts and videos without accessible text may produce a partial draft or no recipe.
 
-Check the draft against the post, especially quantities, temperatures and timing. Enter minutes and servings, then choose **Save recipe**. The saved recipe keeps a link to the post. The full caption, detected text and video are excluded from the cookbook. Imports preserve the source language and skip audio.
+Check the draft against the post, especially quantities, temperatures and timing. Check the suggested minutes and servings, fill in any blanks and choose **Save recipe**. A stated total and serving count take priority. Timed steps can overlap or omit prep. If the post gives a yield, the draft starts with one piece per serving. The saved recipe keeps a link to the post. The full caption, detected text and video are excluded from the cookbook. Imports preserve the source language and skip audio.
+
+## Views and languages
+
+Use the button next to Sort to switch between the photo grid and a compact list without images. The view is remembered on this device.
+
+Open a saved Chinese recipe and choose **Add English**. Enter one English line per original ingredient and step, or request a translation and review the result. **Save English** keeps both versions in one recipe. Switch between **Original** and **English** in the recipe or during cooking, even offline. Search finds titles and ingredients in both languages. Shopping lists use the language selected when adding items.
+
+Manual entry works offline. **Translate on device** appears when the browser supports Chinese to English translation and may require a language pack download. **Translate with Azure** requires a paired browser with translation access. It checks the free tier before sending only the unique Chinese lines of the title, ingredients and steps. If the free tier cannot be verified or the quota runs out, online translation stops. There is no paid fallback. No online request happens automatically. Verify the wording, numbers and units against the original before saving. Edits to the original do not automatically update English.
 
 ## FairPrice shopping
 
 Open **Shopping list → Shop at FairPrice** for the items you still need. Tap a search term to open FairPrice. The pencil lets you refine the search or paste a FairPrice product page to use next time. Saved matches live in this browser. Reset a match to return to the suggested search. Use **Copy list** to copy unchecked items with their original quantities.
 
-Savour removes measures and common preparation notes from searches. It recognises common Chinese ingredient names. Opening the shopping panel makes no request to FairPrice. Only tapping an external link opens the store. Choose products, add them to the cart and check out on FairPrice. Savour does not read prices, store credentials or cart contents.
+Savour removes measures and common preparation notes from searches. It recognises common Chinese ingredient names and can use a saved English translation. Opening the shopping panel makes no request to FairPrice. Only tapping an external link opens the store. Choose products, add them to the cart and check out on FairPrice. Savour does not read prices, store credentials or cart contents.
 
 The app uses a local set of ingredient illustrations in recipes, cooking mode and shopping lists. Unknown items keep their original text and show a basket. No image generation service or download is required for individual ingredients.
 

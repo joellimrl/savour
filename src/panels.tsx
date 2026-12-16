@@ -1,4 +1,5 @@
 import { IngredientIcon } from "./IngredientIcon";
+import { EnglishEditor } from "./EnglishEditor";
 import { LinkImport, ImportReview, PostLink } from "./LinkImport";
 import type { ImportedRecipe } from "./device";
 import { useRef, useEffect, useState, type ReactNode } from "react";
@@ -9,6 +10,8 @@ import {
   ShoppingBasket,
   CalendarPlus,
   ChefHat,
+  Languages,
+  Pencil,
   ArrowRight,
   ArrowLeft,
   Clock3,
@@ -21,6 +24,7 @@ import {
   localDay,
   type Meal,
   type Recipe,
+  type RecipeText,
   type Category,
 } from "./model";
 
@@ -61,6 +65,9 @@ export function Dialog({
 }
 type Actions = {
   recipe: Recipe;
+  english: boolean;
+  chooseLanguage: (english: boolean) => void;
+  saveEnglish: (text: RecipeText) => boolean;
   initial: number;
   plan: (meal: Meal) => void;
   shop: (recipe: Recipe, n: number) => void;
@@ -68,7 +75,10 @@ type Actions = {
   remove: () => void;
 };
 export function Detail({
-  recipe: r,
+  recipe: original,
+  english,
+  chooseLanguage,
+  saveEnglish,
   initial,
   plan,
   shop,
@@ -78,6 +88,46 @@ export function Detail({
   const [n, setN] = useState(initial),
     [step, setStep] = useState(-1),
     [mode, setMode] = useState("view");
+  const r =
+    english && original.english
+      ? { ...original, ...original.english }
+      : original;
+  const languages = original.english ? (
+    <div className="languages" role="group" aria-label="Recipe language">
+      <button aria-pressed={!english} onClick={() => chooseLanguage(false)}>
+        Original
+      </button>
+      <button aria-pressed={english} onClick={() => chooseLanguage(true)}>
+        English
+      </button>
+      {step < 0 && (
+        <button
+          aria-label="Edit English"
+          title="Edit English"
+          onClick={() => setMode("translate")}
+        >
+          <Pencil />
+        </button>
+      )}
+    </div>
+  ) : step < 0 &&
+    !original.image &&
+    /\p{Script=Han}/u.test(
+      [original.title, ...original.ingredients, ...original.steps].join(""),
+    ) ? (
+    <button className="add-english" onClick={() => setMode("translate")}>
+      <Languages />
+      Add English
+    </button>
+  ) : null;
+  if (mode === "translate")
+    return (
+      <EnglishEditor
+        recipe={original}
+        save={saveEnglish}
+        cancel={() => setMode("view")}
+      />
+    );
   const ingredients = r.ingredients.map((i) => scale(i, n / r.servings));
   const last = step === r.steps.length - 1;
   const title = <h2 id="panel-title">{r.title}</h2>;
@@ -85,6 +135,7 @@ export function Detail({
     return (
       <div className="pad cook">
         {title}
+        {languages}
         <p>
           Step {step + 1} of {r.steps.length}
         </p>
@@ -107,7 +158,14 @@ export function Detail({
           <summary>Ingredients</summary>
           {ingredients.map((i, j) => (
             <p key={j} className="cook-ingredient">
-              <IngredientIcon text={i} />
+              <IngredientIcon
+                text={i}
+                alternate={
+                  english
+                    ? original.ingredients[j]
+                    : original.english?.ingredients[j]
+                }
+              />
               {i}
             </p>
           ))}
@@ -172,6 +230,7 @@ export function Detail({
       {r.image && <img src={r.image} className="cover" alt="" />}
       <div className="pad">
         {title}
+        {languages}
         <div className="row portions">
           <span className="meta">
             <Clock3 />
@@ -214,7 +273,14 @@ export function Detail({
         {ingredients.map((i, j) => (
           <label className="ingredient" key={j}>
             <input type="checkbox" />
-            <IngredientIcon text={i} />
+            <IngredientIcon
+              text={i}
+              alternate={
+                english
+                  ? original.ingredients[j]
+                  : original.english?.ingredients[j]
+              }
+            />
             <span>{i}</span>
           </label>
         ))}
@@ -343,9 +409,21 @@ export function Editor({
             );
             return;
           }
+          const english = data.has("removeEnglish") ? undefined : r?.english;
+          if (
+            english &&
+            (ingredients.length !== english.ingredients.length ||
+              steps.length !== english.steps.length)
+          ) {
+            setError(
+              "The English version has a different line count. Match the original count or remove English before saving.",
+            );
+            return;
+          }
           const source = r?.source ?? post?.source;
           save({
             ...(source ? { source } : {}),
+            ...(english ? { english } : {}),
             title: draft.title.trim(),
             ingredients,
             steps,
@@ -357,6 +435,16 @@ export function Editor({
         }}
       >
         {post && <ImportReview post={post} />}
+        {r?.english && (
+          <div className="import-note">
+            You’re editing the original. Review English separately if the text
+            changes.
+            <label className="ingredient">
+              <input type="checkbox" name="removeEnglish" />
+              Remove the saved English version
+            </label>
+          </div>
+        )}
         <label>
           Recipe name
           <input
@@ -383,7 +471,7 @@ export function Editor({
               min="1"
               max="9999"
               required
-              defaultValue={post ? "" : (r?.minutes ?? 20)}
+              defaultValue={post ? (post.minutes ?? "") : (r?.minutes ?? 20)}
             />
           </label>
           <label>
@@ -394,7 +482,7 @@ export function Editor({
               min="1"
               max="100"
               required
-              defaultValue={post ? "" : (r?.servings ?? 2)}
+              defaultValue={post ? (post.servings ?? "") : (r?.servings ?? 2)}
             />
           </label>
         </div>
