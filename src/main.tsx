@@ -32,6 +32,8 @@ import {
   type Meal,
 } from "./model";
 import { Sync, initialBook } from "./Sync";
+import { FairPrice } from "./FairPrice";
+import { IngredientIcon } from "./IngredientIcon";
 import { samples } from "./recipes";
 import { Editor, Detail, Dialog } from "./panels";
 import "@fontsource-variable/dm-sans/index.css";
@@ -62,6 +64,7 @@ function Photo({ recipe: r }: { recipe: Recipe }) {
   );
 }
 function App() {
+  const [market, setMarket] = useState(false);
   const [book, setBook] = useState(readBook);
   const [tab, setTab] = useState<(typeof tabs)[number]>("Recipes");
   const [filter, setFilter] = useState(filters[0]),
@@ -422,6 +425,15 @@ function App() {
               </div>
             ) : (
               <>
+                {done < groceries.length && (
+                  <button
+                    className="secondary full shop-fairprice"
+                    onClick={() => setMarket(true)}
+                  >
+                    <ShoppingCart />
+                    Shop at FairPrice
+                  </button>
+                )}
                 <div className="row summary">
                   <span>
                     {done} of {groceries.length} bought
@@ -454,6 +466,7 @@ function App() {
                           })
                         }
                       />
+                      <IngredientIcon text={item.text} />
                       <span>{item.text}</span>
                     </label>
                     <button
@@ -474,6 +487,11 @@ function App() {
           </section>
         )}
       </main>
+      {market && (
+        <Dialog close={() => setMarket(false)}>
+          <FairPrice items={groceries} />
+        </Dialog>
+      )}
       {detail && (
         <Dialog close={() => setDetail(null)}>
           <Detail

@@ -914,3 +914,123 @@ summary {
     transform: rotate(360deg);
   }
 }
+
+.ingredient-icon {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  stroke-width: 1.5;
+}
+.ingredient .ingredient-icon,
+.item .ingredient-icon {
+  margin-right: -3px;
+}
+.ingredient:has(.ingredient-icon) {
+  padding: 6px 0;
+}
+input:checked + .ingredient-icon {
+  opacity: 0.48;
+}
+input:checked + .ingredient-icon + span {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.cook-ingredient {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  margin: 9px 0;
+}
+.shop-fairprice {
+  margin-top: 12px;
+  background: var(--light);
+  border-color: #dce7db;
+}
+.fairprice p {
+  font-size: 14px;
+}
+.market-top {
+  justify-content: space-between;
+  margin: 16px 0 12px;
+  gap: 10px;
+}
+.market-top b {
+  font-size: 15px;
+}
+.market-top .secondary {
+  min-height: 42px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+.market-top svg,
+.market-item button svg {
+  width: 17px;
+  height: 17px;
+}
+.market-item {
+  border-top: 1px solid var(--line);
+  gap: 12px;
+  padding: 11px 0 7px;
+}
+.market-item > div {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.market-item strong {
+  font-size: 16px;
+  display: block;
+  line-height: 1.35;
+}
+.market-item > button {
+  width: 44px;
+  min-height: 44px;
+  flex: none;
+  background: var(--light);
+  border-radius: 50%;
+  color: var(--green);
+}
+.store-link {
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 38px;
+  gap: 6px;
+  text-decoration: none;
+}
+.store-link span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.store-link svg {
+  width: 15px;
+  height: 15px;
+}
+.match-form {
+  background: var(--light);
+  padding: 15px;
+  border-radius: 16px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.match-form h3 {
+  margin: 0 0 12px;
+}
+.pad .match-form label:not(.ingredient) {
+  margin: 10px 0 0;
+}
+.match-form .store-link {
+  min-height: 42px;
+}
+.reset-match {
+  min-height: 40px;
+  color: var(--green);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  width: 100%;
+}

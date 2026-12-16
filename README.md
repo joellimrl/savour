@@ -18,6 +18,14 @@ Only the link is sent for processing. The importer reads the public caption. Whe
 
 Check the draft against the post, especially quantities, temperatures and timing. Enter minutes and servings, then choose **Save recipe**. The saved recipe keeps a link to the post. The full caption, detected text and video are excluded from the cookbook. Imports preserve the source language and skip audio.
 
+## FairPrice shopping
+
+Open **Shopping list → Shop at FairPrice** for the items you still need. Tap a search term to open FairPrice. The pencil lets you refine the search or paste a FairPrice product page to use next time. Saved matches live in this browser. Reset a match to return to the suggested search. Use **Copy list** to copy unchecked items with their original quantities.
+
+Savour removes measures and common preparation notes from searches. It recognises common Chinese ingredient names. Opening the shopping panel makes no request to FairPrice. Only tapping an external link opens the store. Choose products, add them to the cart and check out on FairPrice. Savour does not read prices, store credentials or cart contents.
+
+The app uses a local set of ingredient illustrations in recipes, cooking mode and shopping lists. Unknown items keep their original text and show a basket. No image generation service or download is required for individual ingredients.
+
 ## Try it locally
 
 Use Node 22.22 or newer on the 22 or 24 release line.

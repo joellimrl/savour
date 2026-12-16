@@ -119,3 +119,117 @@ test("filter and sort the cookbook", async ({ page }) => {
     "Rainbow Chickpea Salad",
   );
 });
+
+test("FairPrice opens only by choice, remembers product picks and leaves purchased items out", async ({
+  page,
+}) => {
+  const calls: string[] = [];
+  await page.route("https://www.fairprice.com.sg/**", (route) => {
+    calls.push(route.request().url());
+    return route.abort();
+  });
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click({ timeout: 3000 });
+  await page.goto("/");
+  await click("Shopping list");
+  for (const value of ["300 克高筋粉", "2 eggs", "1 mystery item"]) {
+    await page.getByLabel("New item").fill(value);
+    await click("Add");
+  }
+  await page.getByText("2 eggs", { exact: true }).click();
+  await click("Shop at FairPrice");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("2 eggs", { exact: true })).toHaveCount(0);
+  await expect(
+    dialog.getByRole("link", { name: /bread flour/i }),
+  ).toHaveAttribute(
+    "href",
+    "https://www.fairprice.com.sg/search?query=bread+flour",
+  );
+  await expect(dialog.locator('[data-ingredient="basket"]')).toHaveCount(1);
+  await click("Edit match for 300 克高筋粉");
+  const product = dialog.getByLabel("FairPrice product link");
+  await product.fill("https://example.com/product/flour");
+  await click("Save match");
+  await expect(dialog.getByRole("alert")).toContainText("FairPrice");
+  const url =
+    "https://www.fairprice.com.sg/product/fairprice-bread-flour-1kg-13185111";
+  await product.fill(url + "?sample=1");
+  await click("Save match");
+  await expect(
+    dialog.getByRole("link", { name: /bread flour/i }),
+  ).toHaveAttribute("href", url);
+  await click("Edit match for 1 mystery item");
+  await dialog.getByLabel("Search term").fill("star anise");
+  await click("Save match");
+  await click("Close");
+  await page.reload();
+  await click("Shopping list");
+  await page.getByLabel("New item").fill("200 克高筋粉");
+  await click("Add");
+  await click("Shop at FairPrice");
+  await expect(
+    dialog.getByRole("link", { name: /bread flour/i }),
+  ).toHaveAttribute("href", url);
+  await expect(
+    dialog.getByRole("link", { name: /star anise/i }),
+  ).toHaveAttribute(
+    "href",
+    "https://www.fairprice.com.sg/search?query=star+anise",
+  );
+  await click("Edit match for 500 克高筋粉");
+  await click("Reset match");
+  await expect(
+    dialog.getByRole("link", { name: /bread flour/i }),
+  ).toHaveAttribute(
+    "href",
+    "https://www.fairprice.com.sg/search?query=bread+flour",
+  );
+  expect(calls).toHaveLength(0);
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+});
+test("ingredient artwork is available across recipe, cooking and shopping views", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByText("Basil Pesto Farfalle").first().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator('[data-ingredient="tomato"]')).toHaveCount(1, {
+    timeout: 1600,
+  });
+  await page.getByRole("button", { name: "Start cooking" }).click();
+  await dialog.locator("summary").click();
+  await expect(dialog.locator('[data-ingredient="tomato"]')).toBeVisible();
+  await page.getByRole("button", { name: "Recipe", exact: true }).click();
+  await page.getByRole("button", { name: "Add to shopping list" }).click();
+  await page
+    .getByRole("button", { name: "Shopping list", exact: true })
+    .click();
+  await expect(page.locator('.item [data-ingredient="tomato"]')).toBeVisible();
+});
+test("copy list falls back to selectable text if the browser blocks clipboard access", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: () => Promise.reject(new Error("denied")) },
+      configurable: true,
+    });
+  });
+  await page.goto("/");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await click("Shopping list");
+  for (const value of ["250 g flour", "Salt", "2 eggs"]) {
+    await page.getByLabel("New item").fill(value);
+    await click("Add");
+  }
+  await page.getByRole("checkbox", { name: "Salt", exact: true }).check();
+  await click("Shop at FairPrice");
+  await click("Copy list");
+  await expect(page.getByLabel("Copy these items")).toHaveValue(
+    "250 g flour\n2 eggs",
+  );
+});

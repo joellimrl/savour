@@ -1,3 +1,4 @@
+import { IngredientIcon } from "./IngredientIcon";
 import { LinkImport, ImportReview, PostLink } from "./LinkImport";
 import type { ImportedRecipe } from "./device";
 import { useRef, useEffect, useState, type ReactNode } from "react";
@@ -105,7 +106,10 @@ export function Detail({
         <details>
           <summary>Ingredients</summary>
           {ingredients.map((i, j) => (
-            <p key={j}>{i}</p>
+            <p key={j} className="cook-ingredient">
+              <IngredientIcon text={i} />
+              {i}
+            </p>
           ))}
         </details>
       </div>
@@ -210,6 +214,7 @@ export function Detail({
         {ingredients.map((i, j) => (
           <label className="ingredient" key={j}>
             <input type="checkbox" />
+            <IngredientIcon text={i} />
             <span>{i}</span>
           </label>
         ))}
