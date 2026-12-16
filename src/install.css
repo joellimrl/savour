@@ -1,0 +1,75 @@
+.recipe-heading {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.install-savour {
+  min-height: 44px;
+  padding: 0 15px;
+  gap: 7px;
+  border-radius: 24px;
+  background: var(--light);
+  color: var(--green);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.install-savour svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 2.1;
+}
+.install-guide img {
+  display: block;
+  border-radius: 15px;
+  margin-bottom: 18px;
+}
+.install-guide ol,
+.install-guide p,
+.install-guide button {
+  margin: 22px 0 0;
+}
+.install-guide li:last-child {
+  margin-bottom: 0;
+}
+.install-guide li svg {
+  display: inline;
+  vertical-align: text-bottom;
+  color: var(--green);
+}
+.install-guide b {
+  color: var(--green);
+}
+@media (max-width: 860px) {
+  .recipe-heading {
+    gap: 10px;
+  }
+  .install-savour {
+    padding: 0 12px;
+    font-size: 13px;
+    gap: 5px;
+  }
+}
+@media (max-width: 790px) {
+  .recipe-heading {
+    flex: 1 0 auto;
+    justify-content: space-between;
+  }
+}
+@media (max-width: 735px) {
+  .recipe-heading {
+    width: 100%;
+  }
+  .title .search {
+    width: 100%;
+  }
+}
+@media (max-width: 385px) {
+  .install-name {
+    display: none;
+  }
+}
+@media (max-width: 340px) {
+  .recipe-heading h1 {
+    font-size: 34px;
+  }
+}

@@ -32,6 +32,7 @@ import {
   type Meal,
 } from "./model";
 import { Sync, initialBook } from "./Sync";
+import { InstallButton } from "./InstallButton";
 import { FairPrice } from "./FairPrice";
 import { IngredientIcon } from "./IngredientIcon";
 import { samples } from "./recipes";
@@ -207,7 +208,10 @@ function App() {
         {tab === "Recipes" ? (
           <>
             <div className="title">
-              <h1>My recipes</h1>
+              <div className="recipe-heading">
+                <h1>My recipes</h1>
+                <InstallButton />
+              </div>
               <label className="search">
                 <Search />
                 <input
