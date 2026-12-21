@@ -20,6 +20,7 @@ export function mergeEdit(
     ["minutes", "estimatedMinutes"],
     ["servings", "yieldPieces"],
     ["category"],
+    ["author"],
     ["photo"],
   ];
   for (const group of groups) {
@@ -37,6 +38,11 @@ export function mergeEdit(
 
 const text = (s: unknown, max: number) =>
   typeof s === "string" && s.trim().length > 0 && s.length <= max;
+export const validAuthor = (name: unknown): name is string =>
+  typeof name === "string" &&
+  text(name, 60) &&
+  name === name.trim() &&
+  !/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(name);
 const count = (n: number, max: number) =>
   Number.isInteger(n) && n > 0 && n <= max;
 const rows = (v: unknown) =>
@@ -79,6 +85,7 @@ export function validBook(value: unknown): value is Book {
     if (
       !keys(r, [
         "id",
+        "author",
         "title",
         "ingredients",
         "steps",
@@ -91,6 +98,7 @@ export function validBook(value: unknown): value is Book {
         "yieldPieces",
         "estimatedMinutes",
       ]) ||
+      (r.author !== undefined && !validAuthor(r.author)) ||
       (r.yieldPieces !== undefined && !count(r.yieldPieces, 100)) ||
       (r.estimatedMinutes !== undefined && r.estimatedMinutes !== true) ||
       !text(r.id, 64) ||

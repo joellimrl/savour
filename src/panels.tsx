@@ -1,4 +1,6 @@
 import { IngredientIcon } from "./IngredientIcon";
+import { defaultAuthor, rememberAuthor } from "./Author";
+import { validAuthor } from "./cookbook";
 import { useRecipePhoto } from "./RecipePhoto";
 import { checkEnglish, han, guessScript } from "./bilingual";
 import { EnglishEditor, useEnglish } from "./EnglishEditor";
@@ -266,6 +268,11 @@ export function Detail({
       )}
       <div className="pad">
         {title}
+        {r.author && (
+          <p className="byline">
+            By <bdi>{r.author}</bdi>
+          </p>
+        )}
         {languages}
         <div className="row portions">
           <span className="meta">
@@ -352,6 +359,8 @@ export function Detail({
 }
 export type WorkInProgress = {
   post: ImportedRecipe | null;
+  author: string;
+  rememberName: boolean;
   draft: { title: string; ingredients: string; steps: string };
   english: RecipeText;
   includeEnglish: boolean;
@@ -379,6 +388,14 @@ export function Editor({
     [text, setText] = useState(""),
     [error, setError] = useState("");
   const form = useRef<HTMLFormElement>(null);
+  const [preferred] = useState(defaultAuthor);
+  const [author, setAuthor] = useState(
+    resume?.author ?? (r ? (r.author ?? "") : preferred),
+  );
+  const [rememberName, setRememberName] = useState(
+    resume?.rememberName ?? !preferred,
+  );
+  const name = author.trim();
   const [draft, setDraft] = useState(
     resume?.draft ?? {
       title: r?.title ?? "",
@@ -409,6 +426,8 @@ export function Editor({
     const field = (key: string) => String(data.get(key) ?? "");
     return {
       post,
+      author,
+      rememberName,
       draft,
       english: en.english,
       includeEnglish,
@@ -535,6 +554,12 @@ export function Editor({
             return;
           }
           if (en.busy || photo.busy) return;
+          if (name && !validAuthor(name)) {
+            setError(
+              "Use a single line of up to 60 characters for the author.",
+            );
+            return;
+          }
           if (includeEnglish && !en.validate()) {
             setReviewEnglish(true);
             setError(
@@ -546,28 +571,30 @@ export function Editor({
           const source = r?.source ?? post?.source;
           const pieces = Number(data.get("pieces"));
           const timing = r ?? post;
-          setError(
-            save(
-              {
-                ...(pieces ? { yieldPieces: pieces } : {}),
-                ...(timing?.estimatedMinutes &&
-                timing.minutes === Number(data.get("minutes"))
-                  ? { estimatedMinutes: true }
-                  : {}),
-                ...(source ? { source } : {}),
-                ...(english ? { english } : {}),
-                ...(photo.photo ? { photo: photo.photo } : {}),
-                title: draft.title.trim(),
-                ingredients,
-                steps,
-                category: data.get("category") as Category,
-                servings: Number(data.get("servings")),
-                minutes: Number(data.get("minutes")),
-                id: r?.id ?? "local-" + Date.now(),
-              },
-              data.has("copy"),
-            ),
+          const problem = save(
+            {
+              ...(name ? { author: name } : {}),
+              ...(pieces ? { yieldPieces: pieces } : {}),
+              ...(timing?.estimatedMinutes &&
+              timing.minutes === Number(data.get("minutes"))
+                ? { estimatedMinutes: true }
+                : {}),
+              ...(source ? { source } : {}),
+              ...(english ? { english } : {}),
+              ...(photo.photo ? { photo: photo.photo } : {}),
+              title: draft.title.trim(),
+              ingredients,
+              steps,
+              category: data.get("category") as Category,
+              servings: Number(data.get("servings")),
+              minutes: Number(data.get("minutes")),
+              id: r?.id ?? "local-" + Date.now(),
+            },
+            data.has("copy"),
           );
+          if (!problem && !r && name && name !== preferred && rememberName)
+            rememberAuthor(name);
+          setError(problem);
         }}
       >
         {post && <ImportReview post={post} />}
@@ -581,6 +608,25 @@ export function Editor({
             onChange={(e) => setDraft({ ...draft, title: e.target.value })}
           />
         </label>
+        <label>
+          Author
+          <input
+            maxLength={60}
+            placeholder="Optional"
+            value={author}
+            onChange={(event) => setAuthor(event.target.value)}
+          />
+        </label>
+        {!r && name && name !== preferred && (
+          <label className="ingredient remember-author">
+            <input
+              type="checkbox"
+              checked={rememberName}
+              onChange={(event) => setRememberName(event.target.checked)}
+            />
+            Use for new recipes on this device
+          </label>
+        )}
         <div className="fields">
           <label>
             Category

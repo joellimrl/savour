@@ -9,6 +9,7 @@ test("manual photos survive reload, stay editable, and are included in backups",
   await page.getByLabel("Add photo").setInputFiles("public/food/pizza.webp");
   await expect(page.getByAltText("Recipe preview")).toBeVisible();
   await page.getByLabel("Recipe name").fill("Pizza rolls");
+  await page.getByLabel("Author", { exact: true }).fill("Jo");
   await page
     .getByRole("textbox", { name: "Ingredients", exact: true })
     .fill("2 rolls");
@@ -31,6 +32,7 @@ test("manual photos survive reload, stay editable, and are included in backups",
   for await (const chunk of stream) json += chunk;
   const backup = JSON.parse(json);
   expect(backup.book.recipes[0].photo).toBe(original);
+  expect(backup.book.recipes[0].author).toBe("Jo");
   expect(Object.keys(backup).sort()).toEqual(["book", "version"]);
   await click("Close");
   await recipe.locator(".card").click();
@@ -57,6 +59,9 @@ test("manual photos survive reload, stay editable, and are included in backups",
   await click("Restore cookbook");
   await click("Close");
   await expect(recipe).toBeVisible();
+  await expect(recipe).toContainText("By Jo");
+  await click("Add recipe");
+  await expect(page.getByLabel("Author", { exact: true })).toHaveValue("Jo");
 });
 test("invalid local data is preserved instead of being overwritten with samples", async ({
   page,
@@ -100,20 +105,25 @@ test("offline import uses the glossary and resumes corrected lines when the edit
   await expect(page.getByLabel("English step 3")).toBeFocused();
   await page.getByLabel("English step 3").fill("Remove and knead.");
   await page.getByLabel("Servings").fill("4");
+  await page.getByLabel("Author", { exact: true }).fill("Mel");
+  await page.getByLabel("Use for new recipes on this device").uncheck();
   await click("Close");
   await click("Add recipe");
   await expect(page.getByLabel("English step 3")).toHaveValue(
     "Remove and knead.",
   );
   await expect(page.getByLabel("Servings")).toHaveValue("4");
+  await expect(page.getByLabel("Author", { exact: true })).toHaveValue("Mel");
   await click("Save recipe");
   const saved = await page.evaluate(
     () => JSON.parse(localStorage.getItem("savour.book.v1")!).recipes[0],
   );
   expect(saved.title).toBe("麵包");
+  expect(saved.author).toBe("Mel");
   expect(saved.english.title).toBe("Bread");
   expect(saved.ingredients[0]).toBe("麵粉250克");
   expect(saved.english.ingredients[0]).toBe("250 g flour");
   await click("Add recipe");
   await expect(page.getByLabel("Recipe name")).toHaveValue("");
+  await expect(page.getByLabel("Author", { exact: true })).toHaveValue("");
 });

@@ -1,3 +1,24 @@
+.card-title {
+  display: block;
+  min-width: 0;
+}
+.byline {
+  display: block;
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.compact-recipes .byline {
+  margin-top: 4px;
+}
+.remember-author {
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+.author-settings form {
+  padding-bottom: 16px;
+}
 .other-title {
   display: block;
   color: var(--muted);
@@ -140,6 +161,7 @@
 .english-editor .actions {
   margin-top: 16px;
 }
+.author-settings summary,
 .backup summary {
   padding: 12px 0;
   border-top: 1px solid var(--line);

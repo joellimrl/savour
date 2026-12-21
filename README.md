@@ -10,6 +10,12 @@ If you have a setup key, open the installed app or browser that you want to pair
 
 Changes sync after a short delay, on return to the app, when the network reconnects or via Sync now. The cloud icon shows status. A conflict asks you to choose one complete cookbook. Disconnecting keeps the local copy. Clearing site data removes the device identity, so revoke the old key and pair again.
 
+## Recipe authors
+
+Enter an optional **Author** when writing or importing a recipe. Select **Use for new recipes on this device** to remember the name. To change or clear your default, go to **Cookbook sync → Default author**. Each browser has its own default.
+
+Use **Edit recipe** to change or clear one credit. Both languages share it, and you can search by name. Existing recipes stay uncredited until someone adds a name. Any editor can correct a credit. Authors are display names and do not control access.
+
 ## Import a public post
 
 On a paired device, choose **Add recipe → Link** and paste an Instagram post or Reel, a Xiaohongshu (Rednote) link, or a share message containing one link. If the device was paired before imports were available, sync your changes first, then disconnect and pair with a fresh setup key.

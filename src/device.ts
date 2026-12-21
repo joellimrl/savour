@@ -194,13 +194,17 @@ export function saveRemote(
   const removed = previous.recipes
     .filter((r) => {
       const after = next.get(r.id);
-      return (r.english && !after?.english) || (r.photo && !after?.photo);
+      return (
+        (r.english && !after?.english) ||
+        (r.photo && !after?.photo) ||
+        (r.author && !after?.author)
+      );
     })
     .map((r) => r.id);
   return request<{ revision: number }>(c, "PUT", "book", {
     data,
     revision,
-    format: 2,
+    format: 3,
     removed,
   });
 }

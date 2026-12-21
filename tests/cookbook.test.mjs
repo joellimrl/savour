@@ -48,3 +48,35 @@ test("backups validate references, both languages, photos, version and allowed f
   ])
     assert.equal(validBook({ ...book, ...wrong }), false);
 });
+test("author credits survive independent edits and backups, competing changes require review", () => {
+  const credited = { ...remote, author: "陳 Mei" };
+  const book = {
+    recipes: [credited],
+    favourites: [],
+    meals: [],
+    groceries: [],
+  };
+  assert.deepEqual(readBackup(JSON.stringify({ version: 1, book })), book);
+  assert.deepEqual(mergeEdit(old, { ...old, minutes: 20 }, credited), {
+    ...credited,
+    minutes: 20,
+  });
+  assert.deepEqual(mergeEdit(credited, remote, credited), remote);
+  assert.equal(mergeEdit(old, { ...old, author: "Pat" }, credited), undefined);
+  for (const author of [
+    "",
+    "  ",
+    " A",
+    "a\nb",
+    "a\u202eb",
+    "x".repeat(61),
+    [],
+    false,
+    null,
+  ]) {
+    assert.equal(
+      validBook({ ...book, recipes: [{ ...credited, author }] }),
+      false,
+    );
+  }
+});

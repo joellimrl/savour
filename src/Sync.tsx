@@ -9,6 +9,7 @@ import {
 import type { Book } from "./model";
 import { Dialog } from "./panels";
 import { Backup } from "./Backup";
+import { AuthorSettings } from "./Author";
 import { differences, snapshot, validBook } from "./cookbook";
 import {
   forget,
@@ -143,7 +144,10 @@ export function Sync({
       const lostData = remote.data.recipes.some((r) => {
         const prev = startedWith.get(r.id);
         return (
-          !prev || (r.english && !prev.english) || (r.photo && !prev.photo)
+          !prev ||
+          (r.english && !prev.english) ||
+          (r.photo && !prev.photo) ||
+          (r.author && !prev.author)
         );
       });
       if (lostData || remote.revision !== c.revision || content !== c.base) {
@@ -377,6 +381,7 @@ export function Sync({
               </form>
             )}
             {error && <p role="alert">{error}</p>}
+            <AuthorSettings />
             <Backup book={book} restore={apply} busy={busy || !!conflict} />
           </div>
         </Dialog>

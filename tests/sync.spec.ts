@@ -13,6 +13,7 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
   const id = randomBytes(8).toString("hex");
   const key = "sb_" + id + "_" + randomBytes(32).toString("base64url");
   let device: KeyObject | undefined,
+    removed: string[] = [],
     revision = 0,
     data: any = null,
     translateCalls = 0,
@@ -143,6 +144,8 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
     }
     if (method === "GET") return reply({ data, revision, translation: true });
     if (body.revision !== revision) return reply({}, 409);
+    expect(body.format).toBe(3);
+    removed = body.removed;
     data = body.data;
     return reply({ revision: ++revision });
   });
@@ -157,6 +160,7 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
   return {
     click,
     book: () => data,
+    removals: () => removed,
     translations: () => translateCalls,
     offline: (state: boolean) => {
       offline = state;
@@ -171,6 +175,62 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
     },
   };
 }
+test("author names sync across devices, preferences stay local and clearing a credit is explicit", async ({
+  page,
+  context,
+}) => {
+  const { click, book, otherDevice, removals, translations } = await paired(
+    page,
+    context,
+  );
+  const author = page.getByLabel("Author", { exact: true });
+  await click("Cookbook sync");
+  await page.getByText("Default author", { exact: true }).click();
+  await page.getByLabel("Your name").fill("林 Mei");
+  await click("Save name");
+  await expect(page.getByText("Name saved.")).toBeVisible();
+  await click("Close");
+  await click("Add recipe");
+  await click("Link");
+  await page.getByLabel("Post link").fill("https://xhslink.com/o/Example");
+  await click("Import recipe");
+  await expect(author).toHaveValue("林 Mei");
+  await expect(page.getByLabel("English title")).toHaveValue("Mini bread");
+  await click("Save recipe");
+  await expect.poll(() => book().recipes[0]?.author).toBe("林 Mei");
+  const original = book().recipes[0];
+  const card = page
+    .locator("article")
+    .filter({ hasText: "Mini bread" })
+    .locator(".card");
+  await page.reload();
+  await page.getByRole("searchbox").fill("林 mei");
+  await expect(page.locator("article")).toHaveCount(1);
+  await expect(card).toContainText("By 林 Mei");
+  await card.click();
+  await click("Original");
+  await expect(page.getByRole("dialog").getByText("By 林 Mei")).toBeVisible();
+  await click("Edit recipe");
+  await author.fill("  Ada  ");
+  await click("Save recipe");
+  await expect.poll(() => book().recipes[0].author).toBe("Ada");
+  expect(book().recipes[0]).toEqual({ ...original, author: "Ada" });
+  expect(translations()).toBe(1);
+  otherDevice((data) => {
+    data.recipes[0].author = "Kai";
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(card).toContainText("By Kai");
+  await card.click();
+  await click("Edit recipe");
+  await author.clear();
+  await click("Save recipe");
+  await expect.poll(() => book().recipes[0].author).toBeUndefined();
+  expect(removals()).toEqual([original.id]);
+  await click("Add recipe");
+  await expect(author).toHaveValue("林 Mei");
+});
+
 test("an open editor preserves a newer translation and never revives a deleted recipe", async ({
   page,
   context,

@@ -8,6 +8,7 @@ export type RecipeText = {
 };
 export type Recipe = RecipeText & {
   id: string;
+  author?: string;
   english?: RecipeText;
   category: Category;
   minutes: number;

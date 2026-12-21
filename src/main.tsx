@@ -281,6 +281,7 @@ function Cookbook({ start }: { start: Book }) {
         (filter === filters[1] && book.favourites.includes(r.id))) &&
       [
         r.title,
+        r.author,
         ...r.ingredients,
         r.english?.title,
         ...(r.english?.ingredients ?? []),
@@ -356,7 +357,7 @@ function Cookbook({ start }: { start: Book }) {
                   aria-label="Search recipes"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search recipes or ingredients…"
+                  placeholder="Recipes, ingredients or authors…"
                 />
                 {query && (
                   <button
@@ -432,17 +433,24 @@ function Cookbook({ start }: { start: Book }) {
                           <Photo recipe={r} />
                         </span>
                       )}
-                      <strong lang={han(title) ? guessScript(title) : "en"}>
-                        {title}
-                      </strong>
-                      {other && other !== title && (
-                        <span
-                          lang={han(other) ? guessScript(other) : "en"}
-                          className="other-title"
-                        >
-                          {other}
-                        </span>
-                      )}
+                      <span className="card-title">
+                        <strong lang={han(title) ? guessScript(title) : "en"}>
+                          {title}
+                        </strong>
+                        {other && other !== title && (
+                          <span
+                            lang={han(other) ? guessScript(other) : "en"}
+                            className="other-title"
+                          >
+                            {other}
+                          </span>
+                        )}
+                        {r.author && (
+                          <span className="byline">
+                            By <bdi>{r.author}</bdi>
+                          </span>
+                        )}
+                      </span>
                       <span className="meta">
                         <Clock3 />
                         {r.estimatedMinutes ? "~" : ""}
