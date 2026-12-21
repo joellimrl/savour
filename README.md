@@ -16,6 +16,14 @@ Enter an optional **Author** when writing or importing a recipe. Select **Use fo
 
 Use **Edit recipe** to change or clear one credit. Both languages share it, and you can search by name. Existing recipes stay uncredited until someone adds a name. Any editor can correct a credit. Authors are display names and do not control access.
 
+## Recipe history
+
+Open **Cookbook sync → Recipe history** on a paired device to search the shared activity log. You can also open **History** on a personal recipe. Each synced addition, edit, deletion and restore shows the time, paired device and optional default author of the editor. Names are self-reported. Offline edits synced together appear as one change.
+
+Choose **Deleted** to find removed recipes. Open an entry to preview the saved photo, author, ingredients and steps in either available language. **Restore this version → Confirm restore** returns that recipe only. Previous favourites and meal placements removed by deletion stay removed. If another device saved in the meantime, sync and review again.
+
+History begins with the next synced recipe change. The first edit preserves the previous recipe. There is no record of earlier activity. The shared log holds up to 500 entries and 8 MiB of recipe snapshots, with up to ten previous versions per recipe. Deleted recipes are available for up to 30 days. Older previews can expire sooner when the limits are reached. Export a cookbook backup for longer storage. The export contains the current cookbook only.
+
 ## Import a public post
 
 On a paired device, choose **Add recipe → Link** and paste an Instagram post or Reel, a Xiaohongshu (Rednote) link, or a share message containing one link. If the device was paired before imports were available, sync your changes first, then disconnect and pair with a fresh setup key.

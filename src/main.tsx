@@ -94,6 +94,8 @@ function App() {
   return <Cookbook start={stored} />;
 }
 function Cookbook({ start }: { start: Book }) {
+  const [paired, setPaired] = useState(false);
+  const [history, setHistory] = useState<string | null>(null);
   const [market, setMarket] = useState(false);
   const [compact, setCompact] = useState(() => {
     try {
@@ -329,7 +331,14 @@ function Cookbook({ start }: { start: Book }) {
             })}
           </nav>
           <div className="header-actions">
-            <Sync book={book} apply={setBook} />
+            <Sync
+              book={book}
+              apply={setBook}
+              history={history}
+              setHistory={setHistory}
+              onPair={setPaired}
+              notify={notify}
+            />
             <button className="primary add" onClick={() => setEditor(null)}>
               <Plus />
               Add recipe
@@ -681,6 +690,14 @@ function Cookbook({ start }: { start: Book }) {
           <Detail
             stale={!!stale}
             recipe={detail.r}
+            history={
+              paired && !detail.r.image
+                ? () => {
+                    setHistory(detail.r.id);
+                    setDetail(null);
+                  }
+                : undefined
+            }
             english={englishIds.includes(detail.r.id)}
             chooseLanguage={(english) => chooseLanguage(detail.r.id, english)}
             saveEnglish={(translation) => saveEnglish(detail.r, translation)}

@@ -1,5 +1,6 @@
 import { createStore, get, set, del, update } from "idb-keyval";
-import type { Book } from "./model";
+import type { Book, Recipe } from "./model";
+import { defaultAuthor } from "./Author";
 
 let syncUrl: string | undefined = import.meta.env.VITE_SYNC_URL;
 async function endpoint() {
@@ -31,6 +32,20 @@ export type Snapshot = {
   revision: number;
   data: Book | null;
   translation?: boolean;
+};
+export type RecipeEvent = {
+  id: string;
+  recipeId: string;
+  title: string;
+  at: number;
+  revision: number;
+  action: "created" | "edited" | "deleted" | "restored" | "prior";
+  actor?: string;
+  device?: string;
+  fields: string[];
+  fromRevision?: number;
+  expires?: number;
+  available: boolean;
 };
 export const loadConnection = () => get<Connection>("current", store);
 export const remember = (c: Connection) => set("current", c, store);
@@ -138,6 +153,7 @@ async function request<T>(
       400: "Check the size and format of the cookbook and your device clock.",
       401: "The setup key expired or was revoked. Request a new setup key.",
       403: "This key cannot connect this browser. Request a new setup key.",
+      404: "This recipe version is no longer available.",
       409: "Another device made a change. Sync again to review it.",
       412: "Update Savour and review this cookbook before removing translations or photos.",
       413: "The cookbook is too large to sync.",
@@ -184,6 +200,28 @@ export async function pair(key: string, name: string, base: string) {
 }
 export const readRemote = (c: Connection) =>
   request<Snapshot>(c, "GET", "book");
+export const readHistory = (c: Connection, signal: AbortSignal) =>
+  request<{ revision: number; events: RecipeEvent[] }>(
+    c,
+    "GET",
+    "book?view=history",
+    undefined,
+    AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+  );
+export const readVersion = (c: Connection, id: string, signal: AbortSignal) =>
+  request<{ revision: number; recipe: Recipe }>(
+    c,
+    "GET",
+    "book?view=version&id=" + encodeURIComponent(id),
+    undefined,
+    AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+  );
+export const restoreVersion = (c: Connection, id: string) =>
+  request<{ revision: number }>(c, "PUT", "book", {
+    revision: c.revision,
+    restore: id,
+    actor: defaultAuthor() || undefined,
+  });
 export function saveRemote(
   c: Connection,
   data: Book,
@@ -206,6 +244,7 @@ export function saveRemote(
     revision,
     format: 3,
     removed,
+    actor: defaultAuthor() || undefined,
   });
 }
 

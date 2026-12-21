@@ -26,6 +26,7 @@ import {
   ArrowRight,
   ArrowLeft,
   Clock3,
+  History,
 } from "lucide-react";
 import {
   categories,
@@ -60,7 +61,10 @@ export function Dialog({
     <dialog
       ref={dialog}
       aria-labelledby="panel-title"
-      onCancel={close}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
       onClick={(e) => {
         if (e.target === dialog.current) close();
       }}
@@ -75,6 +79,7 @@ export function Dialog({
   );
 }
 type Actions = {
+  history?: () => void;
   stale: boolean;
   recipe: Recipe;
   english: boolean;
@@ -87,6 +92,7 @@ type Actions = {
   remove: () => void;
 };
 export function Detail({
+  history,
   stale,
   recipe: original,
   english,
@@ -343,6 +349,11 @@ export function Detail({
             </li>
           ))}
         </ol>
+        {history && (
+          <button className="post-link" onClick={history}>
+            <History /> Recipe history
+          </button>
+        )}
         {!r.image && (
           <div className="actions">
             <button className="secondary" onClick={edit}>

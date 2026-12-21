@@ -12,7 +12,10 @@ import type { BrowserContext, Page } from "@playwright/test";
 async function paired(page: Page, context: BrowserContext, quota = false) {
   const id = randomBytes(8).toString("hex");
   const key = "sb_" + id + "_" + randomBytes(32).toString("base64url");
+  const version = "00000000-0000-4000-8000-000000000001";
   let device: KeyObject | undefined,
+    past: any,
+    actor: string | undefined,
     removed: string[] = [],
     revision = 0,
     data: any = null,
@@ -36,7 +39,8 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
   await context.route("**/mock/savour/**", async (route) => {
     if (offline) return route.abort();
     const req = route.request(),
-      path = new URL(req.url()).pathname.replace("/mock", ""),
+      url = new URL(req.url()),
+      path = url.pathname.replace("/mock", "") + url.search,
       method = req.method(),
       body = req.postDataJSON();
     const reply = (json: object, status = 200) =>
@@ -142,10 +146,48 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
           : {}),
       });
     }
+    if (path.endsWith("/book?view=history"))
+      return reply({
+        revision,
+        events: past
+          ? [
+              {
+                id: version,
+                recipeId: past.id,
+                title: past.title,
+                revision,
+                action: data.recipes.some((r: any) => r.id === past.id)
+                  ? "edited"
+                  : "deleted",
+                at: Date.now(),
+                actor: "Mei",
+                device: "Phone",
+                fields: [],
+                available: true,
+              },
+            ]
+          : [],
+      });
+    if (path.endsWith("/book?view=version&id=" + version))
+      return reply({ recipe: past, revision });
     if (method === "GET") return reply({ data, revision, translation: true });
     if (body.revision !== revision) return reply({}, 409);
+    actor = body.actor;
+    if (body.restore) {
+      expect(body).toEqual({
+        restore: version,
+        revision,
+        ...(actor ? { actor } : {}),
+      });
+      data = {
+        ...data,
+        recipes: [past, ...data.recipes.filter((r: any) => r.id !== past.id)],
+      };
+      return reply({ revision: ++revision });
+    }
     expect(body.format).toBe(3);
     removed = body.removed;
+    if (data?.recipes[0]) past = structuredClone(data.recipes[0]);
     data = body.data;
     return reply({ revision: ++revision });
   });
@@ -160,6 +202,7 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
   return {
     click,
     book: () => data,
+    editor: () => actor,
     removals: () => removed,
     translations: () => translateCalls,
     offline: (state: boolean) => {
@@ -175,14 +218,61 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
     },
   };
 }
+test("history previews a deleted bilingual recipe and refuses to overwrite a newer sync", async ({
+  page,
+  context,
+}) => {
+  const { click, book, translations, otherDevice } = await paired(
+    page,
+    context,
+  );
+  await click("Add recipe");
+  await click("Link");
+  await page.getByLabel("Post link").fill("https://xhslink.com/o/Example");
+  await click("Import recipe");
+  await expect(page.getByLabel("English title")).toHaveValue("Mini bread");
+  await click("Save recipe");
+  await expect.poll(() => book().recipes.length).toBe(1);
+  const recipe = structuredClone(book().recipes[0]);
+  await page.locator("article .card").first().click();
+  await click("Delete recipe");
+  await click("Confirm delete");
+  await expect.poll(() => book().recipes.length).toBe(0);
+  await click("Cookbook sync");
+  await click("Recipe history");
+  await click("Deleted");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Search history").fill("Phone");
+  await dialog.locator(".history-event").filter({ hasText: "Mei" }).click();
+  await expect(dialog.getByText("迷你面包")).toBeVisible();
+  await expect(dialog.getByRole("img")).toHaveAttribute("src", recipe.photo);
+  await dialog.getByRole("button", { name: "English", exact: true }).click();
+  await expect(dialog.getByText("260 g water")).toBeVisible();
+  await click("Restore this version");
+  otherDevice((data) => {
+    data.favourites = ["salad"];
+  });
+  await click("Confirm restore");
+  await expect(dialog.getByRole("alert")).toContainText(
+    "Another device made a change",
+  );
+  expect(book().recipes).toHaveLength(0);
+  await click("Sync now");
+  await click("Restore this version");
+  await click("Confirm restore");
+  await expect.poll(() => book().recipes).toEqual([recipe]);
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator("article").first()).toContainText("Mini bread");
+  expect(book().favourites).toEqual(["salad"]);
+  expect(translations()).toBe(1);
+});
+
 test("author names sync across devices, preferences stay local and clearing a credit is explicit", async ({
   page,
   context,
 }) => {
-  const { click, book, otherDevice, removals, translations } = await paired(
-    page,
-    context,
-  );
+  const { click, book, otherDevice, removals, translations, editor } =
+    await paired(page, context);
   const author = page.getByLabel("Author", { exact: true });
   await click("Cookbook sync");
   await page.getByText("Default author", { exact: true }).click();
@@ -214,6 +304,7 @@ test("author names sync across devices, preferences stay local and clearing a cr
   await author.fill("  Ada  ");
   await click("Save recipe");
   await expect.poll(() => book().recipes[0].author).toBe("Ada");
+  expect(editor()).toBe("林 Mei");
   expect(book().recipes[0]).toEqual({ ...original, author: "Ada" });
   expect(translations()).toBe(1);
   otherDevice((data) => {

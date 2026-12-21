@@ -5,17 +5,20 @@ import {
   CloudOff,
   RefreshCw,
   CloudAlert,
+  History,
 } from "lucide-react";
-import type { Book } from "./model";
+import type { Book, Recipe } from "./model";
+import { RecipeHistory } from "./RecipeHistory";
 import { Dialog } from "./panels";
 import { Backup } from "./Backup";
 import { AuthorSettings } from "./Author";
-import { differences, snapshot, validBook } from "./cookbook";
+import { differences, snapshot, validBook, sizeOf, maxBytes } from "./cookbook";
 import {
   forget,
   loadConnection,
   pair,
   readRemote,
+  restoreVersion,
   remember,
   saveRemote,
   SyncError,
@@ -39,9 +42,17 @@ const describe = (b: Book) =>
 export function Sync({
   book,
   apply,
+  history,
+  setHistory,
+  onPair,
+  notify,
 }: {
   book: Book;
   apply: (b: Book) => void;
+  history: string | null;
+  setHistory: (recipeId: string | null) => void;
+  onPair: (paired: boolean) => void;
+  notify: (text: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [device, setDevice] = useState<Connection>();
@@ -60,6 +71,7 @@ export function Sync({
   function connect(c?: Connection) {
     deviceRef.current = c;
     setDevice(c);
+    onPair(!!c);
   }
   function fail(e: unknown) {
     setError(
@@ -95,14 +107,14 @@ export function Sync({
     c: Connection,
     data: Book,
     revision: number,
-    replace = false,
+    replace: boolean | "restored" = false,
   ) {
     if (!validBook(data))
       throw Error("The cloud cookbook is invalid. Local data is unchanged.");
     const next = { ...c, revision, base: JSON.stringify(data) };
     const before = current.current;
     if (replace) {
-      snapshot(before);
+      if (replace !== "restored") snapshot(before);
       current.current = data;
       apply(data);
     }
@@ -160,6 +172,43 @@ export function Sync({
   function refresh() {
     const c = deviceRef.current;
     if (c) void run(() => reconcile(c));
+  }
+  function restore(id: string, revision: number, recipe: Recipe) {
+    const c = deviceRef.current;
+    const before = current.current;
+    if (
+      !c ||
+      active.current ||
+      conflict ||
+      c.revision !== revision ||
+      JSON.stringify(before) !== c.base
+    ) {
+      setError("Sync the cookbook and reopen history before restoring.");
+      return;
+    }
+    void run(async () => {
+      const recipes = before.recipes.slice();
+      const index = recipes.findIndex((r) => r.id === recipe.id);
+      if (index < 0) recipes.unshift(recipe);
+      else recipes[index] = recipe;
+      const next = { ...before, recipes };
+      if (!validBook(next) || sizeOf(next) > maxBytes)
+        throw Error(
+          "This version won't fit in the cookbook. Free up space first.",
+        );
+      // Reserve a local recovery copy before changing the server. Only the ID
+      // is sent. The server selects the saved version and checks the revision.
+      snapshot(before);
+      const result = await restoreVersion(c, id);
+      if (current.current !== before || result.revision !== revision + 1)
+        throw Error(
+          "The cookbook changed. Sync again to review both versions.",
+        );
+      await accept(c, next, result.revision, "restored");
+      setHistory(null);
+      setOpen(false);
+      notify("Recipe restored");
+    });
   }
   useEffect(() => {
     let live = true;
@@ -228,7 +277,29 @@ export function Sync({
       >
         <Icon />
       </button>
-      {open && (
+      {history !== null && device && (
+        <Dialog
+          close={() => {
+            if (!busy) setHistory(null);
+          }}
+        >
+          <RecipeHistory
+            device={device}
+            book={book}
+            initialId={history}
+            busy={busy}
+            problem={
+              error ||
+              (conflict || pending
+                ? "Sync your changes before restoring a recipe."
+                : "")
+            }
+            restore={restore}
+            sync={refresh}
+          />
+        </Dialog>
+      )}
+      {open && history === null && (
         <Dialog close={() => setOpen(false)}>
           <div className="pad sync-panel">
             <h2 id="panel-title">Cookbook sync</h2>
@@ -237,6 +308,12 @@ export function Sync({
                 <p>
                   <strong>{device.name}</strong> · {title}
                 </p>
+                <button
+                  className="secondary full"
+                  onClick={() => setHistory("")}
+                >
+                  <History /> Recipe history
+                </button>
                 {conflict?.data ? (
                   <>
                     <h3>Two versions of your cookbook</h3>

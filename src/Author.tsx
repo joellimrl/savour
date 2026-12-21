@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { validAuthor } from "./cookbook";
 
-// This is a writing preference for this browser. Only recipe bylines sync.
+// The preference stays local. Each synced edit includes the current display name.
 const key = "savour.defaultAuthor.v1";
 export function defaultAuthor() {
   try {
@@ -59,7 +59,8 @@ export function AuthorSettings() {
           />
         </label>
         <p>
-          Used for new recipes on this device. Existing credits stay the same.
+          Used for new recipes and shown with this device in recipe history.
+          Leave blank to show just the device in history.
         </p>
         <button className="secondary full">Save name</button>
         {message && <p role="status">{message}</p>}
