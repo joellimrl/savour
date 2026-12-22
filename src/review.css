@@ -1,3 +1,14 @@
+.import-estimates {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.card .meta {
+  flex-wrap: wrap;
+}
 .recipe-options {
   display: grid;
   gap: 10px;

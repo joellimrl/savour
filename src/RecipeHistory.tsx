@@ -1,3 +1,4 @@
+import { recipeTime } from "./importEstimates";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -65,7 +66,7 @@ function SavedRecipe({ recipe }: { recipe: Recipe }) {
             By <bdi>{recipe.author}</bdi> ·{" "}
           </>
         )}
-        {recipe.minutes} min · {recipe.servings}{" "}
+        {recipeTime(recipe)} · {recipe.servings}{" "}
         {recipe.servings === 1 ? "serving" : "servings"} · {recipe.category}
         {recipe.yieldPieces && <> · {recipe.yieldPieces} pieces</>}
       </p>

@@ -111,6 +111,16 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
     }
     if (path.endsWith("/import")) {
       if (method !== "POST") return reply({}, 405);
+      if (body.url.endsWith("/Cutlets/"))
+        return reply({
+          title: "Chicken cutlets",
+          ingredients: ["1.2 kg chicken breast", "Salt"],
+          steps: ["Marinate overnight.", "Pan-fry the chicken."],
+          caption: "Marinate overnight.",
+          videoText: false,
+          overnight: true,
+          source: body.url,
+        });
       if (body.url.endsWith("/Choice")) {
         expect(body.url).toBe("https://xhslink.com/o/Choice");
         const choice = {
@@ -707,11 +717,13 @@ test("import a post into review, edit, save and reopen the original source", asy
   await click("Import recipe");
   await expect(page.getByLabel("Recipe name")).toHaveValue("Cheese rolls");
   await expect(page.getByLabel("Minutes")).toHaveValue("");
-  await expect(page.getByLabel("Servings")).toHaveValue("");
+  await expect(page.getByLabel("Servings")).toHaveValue("1");
+  await expect(page.getByText(/Default of 1 serving/)).toBeVisible();
   expect(book().recipes).toHaveLength(0);
   await page.getByLabel("Recipe name").fill("My cheese rolls");
   await page.getByLabel("Minutes").fill("40");
   await page.getByLabel("Servings").fill("4");
+  await expect(page.getByText(/Default of 1 serving/)).toHaveCount(0);
   await click("Save recipe");
   await expect
     .poll(() => book().recipes[0]?.source)
@@ -914,11 +926,59 @@ test("HTTP XHS shares show precise errors and translate only the chosen recipe",
   await page.getByRole("button", { name: /迷你面包/ }).click();
   await expect(page.getByLabel("Recipe name")).toHaveValue("迷你面包");
   await expect(page.getByLabel("Minutes", { exact: true })).toHaveValue("");
-  await expect(page.getByLabel("Servings", { exact: true })).toHaveValue("");
+  await expect(page.getByLabel("Servings", { exact: true })).toHaveValue("1");
+  await expect(page.getByText(/Default of 1 serving/)).toBeVisible();
   await expect(page.getByLabel("Pieces per batch")).toHaveValue("6");
   await expect(page.getByText(/overnight preparation/)).toBeVisible();
   await expect(page.getByAltText("Recipe preview")).toBeVisible();
   await expect(page.locator(".translation-line textarea").first()).toHaveValue(
     "Mini bread",
   );
+});
+
+test("link estimates are editable and overnight prep survives sync", async ({
+  page,
+  context,
+}) => {
+  const { click, book } = await paired(page, context);
+  const openDraft = async () => {
+    await click("Add recipe");
+    await click("Link");
+    await page
+      .getByLabel("Post link")
+      .fill("https://www.instagram.com/reel/Cutlets/");
+    await click("Import recipe");
+    await expect(page.getByLabel("Minutes", { exact: true })).toHaveValue("30");
+    await expect(page.getByLabel("Servings", { exact: true })).toHaveValue("8");
+    await expect(page.getByText(/Estimated 8 servings/)).toBeVisible();
+    await expect(page.getByText(/plus an overnight marinade/)).toBeVisible();
+  };
+  await openDraft();
+  await click("Save recipe");
+  await expect.poll(() => book().recipes[0]?.estimatedMinutes).toBe(true);
+  expect(book().recipes[0].servings).toBe(8);
+  expect(book().recipes[0]).not.toHaveProperty("servingHint");
+  await page.reload();
+  await page.getByText("Chicken cutlets", { exact: true }).first().click();
+  await expect(
+    page.getByText("About 30 min + overnight", { exact: true }),
+  ).toBeVisible();
+  await click("Close");
+  await openDraft();
+  await page.getByLabel("Minutes", { exact: true }).fill("40");
+  await page.getByLabel("Servings", { exact: true }).fill("6");
+  await expect(
+    page.getByText(/Estimated 8 servings|plus an overnight marinade/),
+  ).toHaveCount(0);
+  await page.getByLabel("Recipe name").fill("Cutlets for six");
+  await click("Save recipe");
+  await expect
+    .poll(
+      () =>
+        book().recipes.find((r: any) => r.title === "Cutlets for six")?.minutes,
+    )
+    .toBe(40);
+  const saved = book().recipes.find((r: any) => r.title === "Cutlets for six");
+  expect(saved.servings).toBe(6);
+  expect(saved.estimatedMinutes).toBeUndefined();
 });

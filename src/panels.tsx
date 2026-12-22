@@ -7,6 +7,11 @@ import { EnglishEditor, useEnglish } from "./EnglishEditor";
 import { LinkImport, ImportReview, PostLink } from "./LinkImport";
 import type { ImportedRecipe } from "./device";
 import {
+  estimateImport,
+  recipeTime,
+  type ImportDraft,
+} from "./importEstimates";
+import {
   useRef,
   useEffect,
   useState,
@@ -283,8 +288,7 @@ export function Detail({
         <div className="row portions">
           <span className="meta">
             <Clock3 />
-            {r.estimatedMinutes ? "About " : ""}
-            {r.minutes} min
+            {recipeTime(r, "About ")}
           </span>
           <div className="row">
             <button
@@ -369,7 +373,7 @@ export function Detail({
   );
 }
 export type WorkInProgress = {
-  post: ImportedRecipe | null;
+  post: ImportDraft | null;
   author: string;
   rememberName: boolean;
   draft: { title: string; ingredients: string; steps: string };
@@ -395,7 +399,7 @@ export function Editor({
   save: (r: Recipe, copy?: boolean) => string;
 }) {
   const [mode, setMode] = useState<"write" | "paste" | "link">("write"),
-    [post, setPost] = useState<ImportedRecipe | null>(resume?.post ?? null),
+    [post, setPost] = useState<ImportDraft | null>(resume?.post ?? null),
     [text, setText] = useState(""),
     [error, setError] = useState("");
   const form = useRef<HTMLFormElement>(null);
@@ -427,6 +431,20 @@ export function Editor({
   const [reviewEnglish, setReviewEnglish] = useState(!!resume);
   const [importNumber, setImportNumber] = useState(0);
   const defaults = importNumber ? undefined : resume;
+  const [changes, setChanges] = useState<{
+    minutes?: string;
+    servings?: string;
+  }>({});
+  const timeHint =
+    post &&
+    (changes.minutes ?? defaults?.minutes ?? String(post.minutes)) ===
+      String(post.minutes) &&
+    post.timeHint;
+  const servingHint =
+    post &&
+    (changes.servings ?? defaults?.servings ?? String(post.servings)) ===
+      String(post.servings) &&
+    post.servingHint;
   useImperativeHandle(ref, () => () => {
     if (
       !form.current ||
@@ -464,7 +482,10 @@ export function Editor({
     if (importNumber || post || !photo.photo)
       photo.choose(imported?.thumbnail, true);
     setReviewEnglish(true);
-    setPost(imported ? { ...imported, thumbnail: undefined } : null);
+    setChanges({});
+    setPost(
+      imported ? estimateImport({ ...imported, thumbnail: undefined }) : null,
+    );
     setDraft({
       title: parsed.title,
       ingredients: parsed.ingredients.join("\n"),
@@ -654,6 +675,10 @@ export function Editor({
             Minutes
             <input
               name="minutes"
+              aria-describedby={timeHint ? "time-hint" : undefined}
+              onChange={(e) =>
+                setChanges({ ...changes, minutes: e.currentTarget.value })
+              }
               type="number"
               min="1"
               max="9999"
@@ -668,6 +693,10 @@ export function Editor({
             Servings
             <input
               name="servings"
+              aria-describedby={servingHint ? "serving-hint" : undefined}
+              onChange={(e) =>
+                setChanges({ ...changes, servings: e.currentTarget.value })
+              }
               type="number"
               min="1"
               max="100"
@@ -679,6 +708,12 @@ export function Editor({
             />
           </label>
         </div>
+        {(timeHint || servingHint) && (
+          <div className="import-estimates">
+            {timeHint && <span id="time-hint">{timeHint}</span>}
+            {servingHint && <span id="serving-hint">{servingHint}</span>}
+          </div>
+        )}
         {(r?.yieldPieces || post?.portionYield || post?.yieldPieces) && (
           <label>
             Pieces per batch

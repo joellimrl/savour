@@ -1,3 +1,4 @@
+import { recipeTime } from "./importEstimates";
 import { useState } from "react";
 import { fieldNames, type Field, type Conflict, type Choices } from "./merge";
 import type { Recipe } from "./model";
@@ -28,11 +29,7 @@ function Version({
       {show("author") && (
         <span>{value.author ? <bdi>{value.author}</bdi> : "No author"}</span>
       )}
-      {show("minutes") && (
-        <strong>
-          {value.minutes} min{value.estimatedMinutes ? " (est.)" : ""}
-        </strong>
-      )}
+      {show("minutes") && <strong>{recipeTime(value)}</strong>}
       {show("servings") && (
         <span>
           {value.servings} servings

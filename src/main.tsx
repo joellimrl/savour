@@ -1,3 +1,4 @@
+import { recipeTime } from "./importEstimates";
 import { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -476,8 +477,7 @@ function Cookbook({ start }: { start: Book }) {
                       </span>
                       <span className="meta">
                         <Clock3 />
-                        {r.estimatedMinutes ? "~" : ""}
-                        {r.minutes} min
+                        {recipeTime(r)}
                         <b />
                         <UsersRound />
                         {r.servings} {r.servings === 1 ? "serving" : "servings"}

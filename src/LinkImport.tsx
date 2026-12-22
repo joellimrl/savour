@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, ExternalLink, Link2, LoaderCircle } from "lucide-react";
 import { reviewPost } from "./bilingual";
+import type { ImportDraft } from "./importEstimates";
 import {
   importRecipe,
   loadConnection,
@@ -190,7 +191,7 @@ export function LinkImport({
   );
 }
 
-export function ImportReview({ post }: { post: ImportedRecipe }) {
+export function ImportReview({ post }: { post: ImportDraft }) {
   return (
     <div className="import-note">
       <strong>Review your draft</strong>
@@ -203,13 +204,7 @@ export function ImportReview({ post }: { post: ImportedRecipe }) {
         )}
         {post.overnight && <>Allow for overnight preparation. </>}
         {post.alternatives && <>Check which cooking method you’ll use. </>}
-        {post.yieldPieces && !post.servings && (
-          <>
-            Makes {post.yieldPieces} pieces. Enter how many people this
-            serves.{" "}
-          </>
-        )}
-        {post.estimatedMinutes && (
+        {post.estimatedMinutes && !post.timeHint && (
           <>
             The timed steps add up to about {post.minutes} min. Check for
             missing or overlapping times.{" "}
@@ -221,9 +216,7 @@ export function ImportReview({ post }: { post: ImportedRecipe }) {
             serve several per person.{" "}
           </>
         )}
-        {(!post.minutes || !post.servings) && (
-          <>Fill in any missing time or serving count.</>
-        )}
+        {!post.minutes && <>Add the missing time before saving.</>}
       </p>
       {(!post.steps.length || !post.ingredients.length) && (
         <p>
