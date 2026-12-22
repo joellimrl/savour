@@ -134,8 +134,26 @@ async function request<T>(
       );
     }
     if (path === "import") {
+      if (res.status === 422) {
+        const problem = (await res.json().catch(() => null))?.code;
+        if (problem === "unavailable")
+          throw new SyncError(
+            422,
+            "This link may have expired or the post is private. Try a fresh share link or Paste text.",
+          );
+        if (problem === "no_caption")
+          throw new SyncError(
+            422,
+            "The post has no readable public caption. Try Paste text.",
+          );
+        if (problem === "no_recipe")
+          throw new SyncError(
+            422,
+            "The caption has no usable recipe. Paste the ingredients and steps instead.",
+          );
+      }
       const messages: Record<number, string> = {
-        400: "Paste one Instagram or Xiaohongshu post link.",
+        400: "Unsupported link. Paste one public Instagram or Xiaohongshu post URL.",
         401: "Pair this browser again with a new setup key.",
         403: "This connection needs import access. Disconnect and pair again with a new setup key.",
         404: "Link imports are not available on this server yet.",
@@ -286,6 +304,11 @@ export type ImportedRecipe = {
   frameText?: string;
   thumbnail?: string;
   unplaced?: string[];
+  structured?: boolean;
+  overnight?: boolean;
+  checkTiming?: boolean;
+  alternatives?: boolean;
+  choices?: Omit<ImportedRecipe, "choices" | "source" | "thumbnail">[];
 };
 export async function importRecipe(url: string, signal: AbortSignal) {
   const device = await loadConnection();

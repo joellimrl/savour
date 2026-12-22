@@ -6,7 +6,8 @@ export const han = (s: string) => /\p{Script=Han}/u.test(s);
 
 export function reviewPost(post: ImportedRecipe): ImportedRecipe {
   // The caption alone cannot reconstruct lines discovered in video frames.
-  if (post.videoText || !post.caption || !han(post.caption)) return post;
+  if (post.structured || post.videoText || !post.caption || !han(post.caption))
+    return post;
   const metadataTitle = /^[\w.]+ on [A-Za-z]+ \d{1,2}/.test(post.title);
   const inMethod = (s: string) => /（(?:作法|料理影片)）$/.test(s);
   const brokenSection = post.ingredients.some(inMethod);

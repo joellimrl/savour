@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, Link2, LoaderCircle } from "lucide-react";
+import { ChevronRight, ExternalLink, Link2, LoaderCircle } from "lucide-react";
 import { reviewPost } from "./bilingual";
 import {
   importRecipe,
@@ -36,6 +36,7 @@ export function LinkImport({
   const [paired, setPaired] = useState<boolean>();
   const [link, setLink] = useState("");
   const [error, setError] = useState("");
+  const [multiple, setMultiple] = useState<ImportedRecipe>();
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -55,10 +56,15 @@ export function LinkImport({
   async function submit() {
     if (!paired || pending.current) return;
     const urls = link.match(/https?:\/\/[^\s<>"'，。！？【】]+/gi);
+    const url = urls?.[0]?.replace(
+      /^http:(?=\/\/(?:www\.)?xhslink\.(?:com|cn)\/)/i,
+      "https:",
+    );
     if (
+      !url ||
       urls?.length !== 1 ||
       !/^https:\/\/(?:www\.)?(?:instagram\.com|xiaohongshu\.com|rednote\.com|xhslink\.(?:com|cn))\//i.test(
-        urls[0],
+        url,
       )
     ) {
       setError("Paste one Instagram or Xiaohongshu post link.");
@@ -69,8 +75,10 @@ export function LinkImport({
     setBusy(true);
     setError("");
     try {
-      const post = await importRecipe(urls[0], controller.signal);
-      if (!controller.signal.aborted) review(reviewPost(post));
+      const post = await importRecipe(url, controller.signal);
+      if (controller.signal.aborted) return;
+      if (post.choices && post.choices.length > 1) setMultiple(post);
+      else review(reviewPost(post));
     } catch (e) {
       if (!controller.signal.aborted)
         setError(
@@ -82,6 +90,41 @@ export function LinkImport({
       if (!controller.signal.aborted) setBusy(false);
       pending.current = null;
     }
+  }
+  if (multiple?.choices) {
+    return (
+      <section className="recipe-options" aria-label="Choose a recipe">
+        <strong>Choose a recipe</strong>
+        {multiple.choices.map((option, i) => (
+          <button
+            key={i}
+            type="button"
+            autoFocus={i === 0}
+            onClick={() =>
+              review(
+                reviewPost({
+                  ...option,
+                  source: multiple.source,
+                  thumbnail: multiple.thumbnail,
+                }),
+              )
+            }
+          >
+            <span>
+              <b lang="zh">{option.title}</b>
+              <small>
+                {option.ingredients.length} ingredients · {option.steps.length}{" "}
+                steps
+              </small>
+            </span>
+            <ChevronRight aria-hidden="true" />
+          </button>
+        ))}
+        <button type="button" onClick={() => setMultiple(undefined)}>
+          Change link
+        </button>
+      </section>
+    );
   }
   return (
     <form
@@ -155,6 +198,17 @@ export function ImportReview({ post }: { post: ImportedRecipe }) {
         {post.videoText
           ? "Video text can contain errors. Check the wording and quantities."
           : "Check the caption for missing details."}{" "}
+        {post.checkTiming && (
+          <>Check the original for extra waiting or overnight instructions. </>
+        )}
+        {post.overnight && <>Allow for overnight preparation. </>}
+        {post.alternatives && <>Check which cooking method you’ll use. </>}
+        {post.yieldPieces && !post.servings && (
+          <>
+            Makes {post.yieldPieces} pieces. Enter how many people this
+            serves.{" "}
+          </>
+        )}
         {post.estimatedMinutes && (
           <>
             The timed steps add up to about {post.minutes} min. Check for
@@ -172,12 +226,21 @@ export function ImportReview({ post }: { post: ImportedRecipe }) {
         )}
       </p>
       {(!post.steps.length || !post.ingredients.length) && (
-        <p>Some details are missing. Fill them in before saving.</p>
+        <p>
+          {!post.steps.length
+            ? "Add the missing steps"
+            : "Add the missing ingredients"}{" "}
+          before saving.
+        </p>
       )}
       <PostLink source={post.source} />
       {!!post.unplaced?.length && (
-        <details open>
-          <summary>Unplaced text · check for missing ingredients</summary>
+        <details open={!post.structured}>
+          <summary>
+            {post.structured
+              ? "Check ingredient notes and tips"
+              : "Unplaced text · check for missing ingredients"}
+          </summary>
           <p>{post.unplaced.join("\n")}</p>
         </details>
       )}

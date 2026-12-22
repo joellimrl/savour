@@ -111,6 +111,37 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
     }
     if (path.endsWith("/import")) {
       if (method !== "POST") return reply({}, 405);
+      if (body.url.endsWith("/Choice")) {
+        expect(body.url).toBe("https://xhslink.com/o/Choice");
+        const choice = {
+          title: "迷你面包",
+          ingredients: ["260 克水"],
+          steps: ["冷藏30分钟"],
+          caption: "水260克",
+          videoText: false,
+          structured: true,
+          overnight: true,
+          alternatives: true,
+          yieldPieces: 6,
+        };
+        return reply({
+          ...choice,
+          source: body.url,
+          choices: [
+            { ...choice, title: "鸡汤", ingredients: ["鸡肉"] },
+            choice,
+          ],
+          thumbnail:
+            "data:image/webp;base64," +
+            readFileSync("public/food/ramen.webp").toString("base64"),
+        });
+      }
+      if (body.url.endsWith("/Expired"))
+        return reply({ code: "unavailable" }, 422);
+      if (body.url.endsWith("/Private"))
+        return reply({ code: "no_caption" }, 422);
+      if (body.url.endsWith("/Teaser"))
+        return reply({ code: "no_recipe" }, 422);
       if (body.url.includes("blocked")) return reply({}, 422);
       const chinese = body.url.includes("xhslink");
       if (body.url.endsWith("/Eggs/"))
@@ -855,4 +886,39 @@ test("free quota keeps the original and offers manual entry without retrying", a
   await expect.poll(() => book().recipes[0]?.english?.title).toBe("Bread");
   expect(book().recipes[0].title).toBe("迷你面包");
   expect(translations()).toBe(1);
+});
+
+test("HTTP XHS shares show precise errors and translate only the chosen recipe", async ({
+  page,
+  context,
+}) => {
+  const { click } = await paired(page, context);
+  await click("Add recipe");
+  await click("Link");
+  const input = page.getByLabel("Post link");
+  for (const [address, message] of [
+    ["http://xhslink.com.invalid/o/Bad", "Paste one"],
+    ["http://xhslink.com/o/Expired", "expired"],
+    ["https://xhslink.com/o/Private", "readable public caption"],
+    ["https://xhslink.com/o/Teaser", "usable recipe"],
+  ]) {
+    await input.fill(address);
+    await click("Import recipe");
+    await expect(page.getByRole("alert")).toContainText(message);
+  }
+  await input.fill("复制链接 http://xhslink.com/o/Choice 查看");
+  await click("Import recipe");
+  await expect(page.getByRole("button", { name: /鸡汤/ })).toBeVisible();
+  await click("Change link");
+  await click("Import recipe");
+  await page.getByRole("button", { name: /迷你面包/ }).click();
+  await expect(page.getByLabel("Recipe name")).toHaveValue("迷你面包");
+  await expect(page.getByLabel("Minutes", { exact: true })).toHaveValue("");
+  await expect(page.getByLabel("Servings", { exact: true })).toHaveValue("");
+  await expect(page.getByLabel("Pieces per batch")).toHaveValue("6");
+  await expect(page.getByText(/overnight preparation/)).toBeVisible();
+  await expect(page.getByAltText("Recipe preview")).toBeVisible();
+  await expect(page.locator(".translation-line textarea").first()).toHaveValue(
+    "Mini bread",
+  );
 });

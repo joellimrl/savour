@@ -139,6 +139,20 @@ function skeleton(s) {
     .reverse()
     .reduce((t, n) => t.slice(0, n.start) + "#" + t.slice(n.end), text);
 }
+// Inflect only a known count noun immediately following the edited quantity.
+function countName(tail, value) {
+  return tail.replace(
+    /^(\s*)(egg white|egg yolk|egg|chicken breast|clove|piece|slice|bowl|portion|serving|strip|spoonful|cup|tablespoon|teaspoon|minute|second|hour|packet|can|drop|lemon|lime|sour plum|green pepper|carrot|cucumber|onion|tomato|potato)(?:es|s)?\b/i,
+    (all, space, noun) =>
+      space +
+      noun +
+      (Math.abs(value) <= 1
+        ? ""
+        : /(?:tomato|potato)$/i.test(noun)
+          ? "es"
+          : "s"),
+  );
+}
 // Retain English wording when only source numbers change, including reordered time/temperature.
 function relink(previous, source, english) {
   if (previous === source) return english;
@@ -166,8 +180,8 @@ function relink(previous, source, english) {
     result =
       result.slice(0, target[j].start) +
       replacement +
-      result.slice(target[j].end);
+      countName(result.slice(target[j].end), v);
   }
   return issue(source, result) ? "" : result;
 }
-export { issue, skeleton, relink, tokens };
+export { issue, skeleton, relink, tokens, countName };

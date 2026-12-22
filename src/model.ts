@@ -1,4 +1,4 @@
-import { tokens } from "./quantities.js";
+import { tokens, countName } from "./quantities.js";
 export const categories = ["Breakfast", "Lunch", "Dinner", "Dessert"] as const;
 export type Category = (typeof categories)[number];
 export type RecipeText = {
@@ -82,7 +82,7 @@ export function scale(line: string, factor: number, original = line) {
   const { amount } = split(original);
   const { name, amount: displayed } = split(line);
   if (amount === null || displayed !== amount) return line;
-  return format(amount * factor) + " " + name;
+  return format(amount * factor) + " " + countName(name, amount * factor);
 }
 export function combine(
   items: Grocery[],

@@ -1,3 +1,31 @@
+.recipe-options {
+  display: grid;
+  gap: 10px;
+}
+.recipe-options button {
+  min-height: 44px;
+  color: var(--green);
+}
+.recipe-options button:not(:last-child) {
+  justify-content: space-between;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.recipe-options button:is(:hover, :focus-visible) {
+  background: var(--light);
+}
+.recipe-options small {
+  display: block;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.recipe-options svg {
+  flex: none;
+  width: 18px;
+}
 .card-title {
   display: block;
   min-width: 0;

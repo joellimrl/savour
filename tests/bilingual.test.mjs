@@ -1,3 +1,31 @@
+test("egg whites and measures track quantity edits in both directions", () => {
+  const source = { title: "蛋", ingredients: ["1 个蛋清"], steps: ["蒸2分钟"] };
+  const english = {
+    title: "Eggs",
+    ingredients: ["1 egg white"],
+    steps: ["Steam 2 minutes."],
+  };
+  const next = { ...source, ingredients: ["2 个蛋清"], steps: ["蒸1分钟"] };
+  const changed = align(next, { source, english });
+  assert.deepEqual(changed.ingredients, ["2 egg whites"]);
+  assert.deepEqual(changed.steps, ["Steam 1 minute."]);
+  assert.deepEqual(align(source, { source: next, english: changed }), english);
+  assert.equal(scale("1 egg white", 2, "1 个蛋清"), "2 egg whites");
+  assert.equal(scale("2 eggs", 0.5, "2 个鸡蛋"), "1 egg");
+  assert.equal(scale("1 spoonful salt", 3, "1 勺盐"), "3 spoonfuls salt");
+  assert.equal(scale("1 kg flour", 3), "3 kg flour");
+});
+
+test("a deliberately partial structured import stays partial", () => {
+  const draft = {
+    title: "凉面",
+    ingredients: ["面条"],
+    steps: [],
+    structured: true,
+    caption: "材料：面条，宣传词 1次。做法：试试吧",
+  };
+  assert.equal(reviewPost(draft), draft);
+});
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
