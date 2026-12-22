@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { bookKey, readBackup, sizeOf, snapshot } from "./cookbook";
+import { maxBytes, readBackup, sizeOf } from "./cookbook";
+import { previousBook, preserveDamaged, saveBook, snapshot } from "./storage";
 import type { Book } from "./model";
 
 export function Backup({
@@ -13,13 +14,14 @@ export function Backup({
 }) {
   const [candidate, setCandidate] = useState<Book>();
   const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
   function preview(raw: string) {
     setCandidate(undefined);
     try {
       setCandidate(readBackup(raw));
       setMessage("");
     } catch {
-      setMessage("Choose a valid Savour backup up to 800 kB.");
+      setMessage("Choose a valid Savour backup up to 5 MB.");
     }
   }
   function download() {
@@ -32,16 +34,13 @@ export function Backup({
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
   }
-  function recover() {
+  async function recover() {
     if (!candidate) return;
+    setSaving(true);
     try {
-      if (book) snapshot(book);
-      else {
-        const damaged = localStorage.getItem(bookKey);
-        if (damaged !== null)
-          localStorage.setItem("savour.damaged.v1", damaged);
-      }
-      localStorage.setItem(bookKey, JSON.stringify(candidate));
+      if (book) await snapshot(book);
+      else await preserveDamaged();
+      await saveBook(candidate);
       restore(candidate);
       setCandidate(undefined);
       setMessage("Cookbook restored.");
@@ -49,6 +48,8 @@ export function Backup({
       setMessage(
         "Could not store a recovery copy. Free up space and try again.",
       );
+    } finally {
+      setSaving(false);
     }
   }
   return (
@@ -57,8 +58,8 @@ export function Backup({
       {book && (
         <>
           <p>
-            {Math.ceil(sizeOf(book) / 1000)} of 800 kB used for sync. Includes
-            photos and both languages.
+            {Math.ceil(sizeOf(book) / 1000).toLocaleString()} of 5,000 kB used
+            for sync. Includes photos and both languages.
           </p>
           <button className="secondary full" onClick={download}>
             Export cookbook
@@ -75,16 +76,19 @@ export function Backup({
             e.target.value = "";
             if (file)
               preview(
-                file.size > 810000 ? "" : await file.text().catch(() => ""),
+                file.size > maxBytes + 10000
+                  ? ""
+                  : await file.text().catch(() => ""),
               );
           }}
         />
       </label>
       <button
         className="secondary full"
-        onClick={() => {
+        disabled={saving}
+        onClick={async () => {
           try {
-            const raw = localStorage.getItem("savour.recovery.v1");
+            const raw = await previousBook();
             if (!raw) throw Error();
             preview(raw);
           } catch {
@@ -112,7 +116,11 @@ export function Backup({
             >
               Cancel
             </button>
-            <button disabled={busy} className="primary" onClick={recover}>
+            <button
+              disabled={busy || saving}
+              className="primary"
+              onClick={recover}
+            >
               Restore cookbook
             </button>
           </div>

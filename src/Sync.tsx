@@ -12,7 +12,10 @@ import { RecipeHistory } from "./RecipeHistory";
 import { Dialog } from "./panels";
 import { Backup } from "./Backup";
 import { AuthorSettings } from "./Author";
-import { differences, snapshot, validBook, sizeOf, maxBytes } from "./cookbook";
+import { validBook, sizeOf, maxBytes } from "./cookbook";
+import { snapshot, saveBook } from "./storage";
+import { mergeBooks, type Choices, type Conflict } from "./merge";
+import { ConflictReview } from "./ConflictReview";
 import {
   forget,
   loadConnection,
@@ -32,15 +35,10 @@ export const initialBook: Book = {
   meals: [],
   groceries: [],
 };
-const describe = (b: Book) =>
-  [
-    b.recipes.length + " personal recipes",
-    b.favourites.length + " favourites",
-    b.meals.length + " meals",
-    b.groceries.length + " items",
-  ].join(" · ");
+type Review = { remote: Snapshot; local: Book; conflicts: Conflict[] };
 export function Sync({
   book,
+  saving,
   apply,
   history,
   setHistory,
@@ -48,6 +46,7 @@ export function Sync({
   notify,
 }: {
   book: Book;
+  saving: boolean;
   apply: (b: Book) => void;
   history: string | null;
   setHistory: (recipeId: string | null) => void;
@@ -58,7 +57,7 @@ export function Sync({
   const [device, setDevice] = useState<Connection>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [conflict, setConflict] = useState<Snapshot>();
+  const [conflict, setConflict] = useState<Review>();
   const [ready, setReady] = useState(false);
   const current = useRef(book);
   // At startup a cached legacy editor may have stripped data before this version loaded.
@@ -107,14 +106,22 @@ export function Sync({
     c: Connection,
     data: Book,
     revision: number,
-    replace: boolean | "restored" = false,
+    before: Book,
+    backedUp = false,
   ) {
-    if (!validBook(data))
-      throw Error("The cloud cookbook is invalid. Local data is unchanged.");
     const next = { ...c, revision, base: JSON.stringify(data) };
-    const before = current.current;
+    const replace = data !== before && JSON.stringify(before) !== next.base;
     if (replace) {
-      if (replace !== "restored") snapshot(before);
+      if (!backedUp) await snapshot(before);
+      if (current.current !== before) {
+        again.current = true;
+        return;
+      }
+      await saveBook(data);
+      if (current.current !== before) {
+        again.current = true;
+        return;
+      }
       current.current = data;
       apply(data);
     }
@@ -123,51 +130,97 @@ export function Sync({
     connect(next);
     setConflict(undefined);
   }
-  async function push(c: Connection, revision: number, previous: Book) {
-    const local = current.current;
-    try {
-      const result = await saveRemote(c, local, revision, previous);
-      await accept(c, local, result.revision);
-    } catch (e) {
-      if (e instanceof SyncError && e.status === 409) {
-        const updated = await readRemote(c);
-        if (updated.data && validBook(updated.data)) {
-          setConflict(updated);
-          return;
-        }
-      }
-      throw e;
-    }
-  }
-  async function reconcile(c: Connection) {
+
+  async function reconcile(
+    c: Connection,
+    decision?: { review: Review; choices: Choices },
+    retries = 2,
+  ): Promise<void> {
     const remote = await readRemote(c);
     c = { ...c, translation: remote.translation === true };
-    if (remote.data !== null && !validBook(remote.data))
+    if (
+      !Number.isSafeInteger(remote.revision) ||
+      remote.revision < c.revision ||
+      (remote.data === null
+        ? remote.revision !== 0
+        : !validBook(remote.data) || sizeOf(remote.data) > maxBytes)
+    )
       throw Error("The cloud cookbook is invalid. Local data is unchanged.");
-    const local = JSON.stringify(current.current);
+    const local = current.current;
+    const localText = JSON.stringify(local);
+    const previous = remote.data ?? initialBook;
+    const cloudText = JSON.stringify(previous);
+    let data = local;
+    let mixed = false;
     if (remote.data) {
-      const content = JSON.stringify(remote.data);
-      if (local === content) return accept(c, current.current, remote.revision);
-      if (local === c.base)
-        return accept(c, remote.data, remote.revision, true);
-      const startedWith = new Map(
-        startingBook.current.recipes.map((r) => [r.id, r]),
-      );
-      const lostData = remote.data.recipes.some((r) => {
-        const prev = startedWith.get(r.id);
-        return (
-          !prev ||
-          (r.english && !prev.english) ||
-          (r.photo && !prev.photo) ||
-          (r.author && !prev.author)
+      if (localText === cloudText) {
+        setConflict(undefined);
+        if (
+          c.base === cloudText &&
+          deviceRef.current?.revision === remote.revision &&
+          deviceRef.current?.translation === c.translation
+        )
+          return;
+        return accept(c, local, remote.revision, local);
+      }
+      if (localText === c.base)
+        return accept(c, previous, remote.revision, local);
+      const base = JSON.parse(c.base);
+      if (!validBook(base))
+        throw Error(
+          "Unable to compare the last synced cookbook. Export a backup before pairing again.",
         );
-      });
-      if (lostData || remote.revision !== c.revision || content !== c.base) {
-        setConflict(remote);
+      const validDecision =
+        decision &&
+        decision.review.remote.revision === remote.revision &&
+        decision.review.local === local;
+      const choices = validDecision ? decision.choices : {};
+      const merged = mergeBooks(
+        base,
+        local,
+        previous,
+        startingBook.current,
+        choices,
+      );
+      if (merged.conflicts.some((item) => !choices[item.key])) {
+        setConflict({ remote, local, conflicts: merged.conflicts });
+        if (decision)
+          setError("New changes arrived. Review the latest versions.");
         return;
       }
+      if (cloudText !== c.base || merged.conflicts.length) data = merged.book;
+      if (!validBook(data) || sizeOf(data) > maxBytes)
+        throw Error(
+          "Combined changes exceed the cookbook limit. Export a backup and free up space. Neither version was replaced.",
+        );
+      const combined = JSON.stringify(data);
+      if (combined === cloudText)
+        return accept(c, previous, remote.revision, local);
+      mixed = combined !== localText;
     }
-    await push(c, remote.revision, remote.data ?? initialBook);
+    await saveBook(local);
+    if (mixed) await snapshot(local);
+    if (current.current !== local) {
+      again.current = true;
+      return;
+    }
+    try {
+      const result = await saveRemote(c, data, remote.revision, previous);
+      if (result.revision !== remote.revision + 1)
+        throw Error("Unexpected sync response. Sync again.");
+      // A draft saved during a merged upload still needs the original common
+      // base. Recompute against the committed server copy before adopting it.
+      if (mixed && current.current !== local) {
+        again.current = true;
+        return;
+      }
+      await accept(c, data, result.revision, local, mixed);
+      if (mixed) notify("Changes merged");
+    } catch (e) {
+      if (e instanceof SyncError && e.status === 409 && retries > 0)
+        return reconcile(c, undefined, retries - 1);
+      throw e;
+    }
   }
   function refresh() {
     const c = deviceRef.current;
@@ -198,13 +251,13 @@ export function Sync({
         );
       // Reserve a local recovery copy before changing the server. Only the ID
       // is sent. The server selects the saved version and checks the revision.
-      snapshot(before);
+      await snapshot(before);
       const result = await restoreVersion(c, id);
       if (current.current !== before || result.revision !== revision + 1)
         throw Error(
           "The cookbook changed. Sync again to review both versions.",
         );
-      await accept(c, next, result.revision, "restored");
+      await accept(c, next, result.revision, before, true);
       setHistory(null);
       setOpen(false);
       notify("Recipe restored");
@@ -247,17 +300,19 @@ export function Sync({
     return () => clearTimeout(timer);
   }, [book]);
   const pending = device && JSON.stringify(book) !== device.base;
-  const title = busy
-    ? "Syncing"
-    : error
-      ? "Sync paused"
-      : conflict
-        ? "Review changes"
-        : device
-          ? pending
-            ? "Changes pending"
-            : "Synced"
-          : "Connect a device";
+  const title = saving
+    ? "Saving on device"
+    : busy
+      ? "Syncing"
+      : error
+        ? "Sync paused"
+        : conflict
+          ? "Review changes"
+          : device
+            ? pending
+              ? "Changes pending"
+              : "Synced"
+            : "Connect a device";
   const Icon = busy
     ? RefreshCw
     : error
@@ -314,62 +369,27 @@ export function Sync({
                 >
                   <History /> Recipe history
                 </button>
-                {conflict?.data ? (
-                  <>
-                    <h3>Two versions of your cookbook</h3>
-                    <p>
-                      Changed ·{" "}
-                      {differences(book, conflict.data).slice(0, 8).join(", ")}
-                    </p>
-                    <p>
-                      Choose which version to keep on all devices. This replaces
-                      the other copy.
-                    </p>
-                    <p>
-                      <strong>This device</strong>
-                      <br />
-                      {describe(book)}
-                    </p>
-                    <p>
-                      <strong>Cloud</strong>
-                      <br />
-                      {describe(conflict.data)}
-                    </p>
-                    <div className="actions">
-                      <button
-                        className="secondary"
-                        disabled={busy}
-                        onClick={() =>
-                          run(() => {
-                            snapshot(conflict.data!);
-                            return push(
-                              device,
-                              conflict.revision,
-                              conflict.data!,
-                            );
-                          })
-                        }
-                      >
-                        Use this device
-                      </button>
-                      <button
-                        className="primary"
-                        disabled={busy}
-                        onClick={() =>
-                          run(() =>
-                            accept(
-                              device,
-                              conflict.data!,
-                              conflict.revision,
-                              true,
-                            ),
-                          )
-                        }
-                      >
-                        Use cloud version
-                      </button>
-                    </div>
-                  </>
+                {conflict ? (
+                  conflict.local === book ? (
+                    <ConflictReview
+                      key={conflict.remote.revision}
+                      items={conflict.conflicts}
+                      busy={busy}
+                      resolve={(choices) =>
+                        void run(() =>
+                          reconcile(device, { review: conflict, choices }),
+                        )
+                      }
+                    />
+                  ) : (
+                    <button
+                      className="primary full"
+                      disabled={busy}
+                      onClick={refresh}
+                    >
+                      Review latest changes
+                    </button>
+                  )
                 ) : (
                   <>
                     <p>

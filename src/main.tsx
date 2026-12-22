@@ -36,13 +36,8 @@ import {
 import { checkEnglish, guessScript, han } from "./bilingual";
 import { Sync, initialBook } from "./Sync";
 import { Backup } from "./Backup";
-import {
-  bookKey as key,
-  validBook,
-  mergeEdit,
-  sizeOf,
-  maxBytes,
-} from "./cookbook";
+import { validBook, mergeEdit, sizeOf, maxBytes } from "./cookbook";
+import { loadBook, saveBook } from "./storage";
 import { InstallButton } from "./InstallButton";
 import { FairPrice } from "./FairPrice";
 import { IngredientIcon } from "./IngredientIcon";
@@ -57,18 +52,6 @@ const tabs = ["Recipes", "Meal plan", "Shopping list"] as const;
 const navIcons = [BookOpen, CalendarDays, ShoppingBasket];
 const filters = ["All recipes", "Favourites", ...categories];
 const icons = [LayoutGrid, Heart, Coffee, Sun, Moon, CakeSlice];
-function readBook(): Book | null {
-  try {
-    const saved = localStorage.getItem(key);
-    if (saved !== null) {
-      const book = JSON.parse(saved);
-      return validBook(book) ? book : null;
-    }
-  } catch {
-    return null;
-  }
-  return initialBook;
-}
 function Photo({ recipe: r }: { recipe: Recipe }) {
   return r.image || r.photo ? (
     <img src={r.image || r.photo} alt="" />
@@ -79,7 +62,16 @@ function Photo({ recipe: r }: { recipe: Recipe }) {
   );
 }
 function App() {
-  const [stored, setStored] = useState(readBook);
+  const [stored, setStored] = useState<Book | null>();
+  useEffect(() => {
+    void loadBook(initialBook).then(setStored);
+  }, []);
+  if (stored === undefined)
+    return (
+      <main className="wrap pad" role="status">
+        Opening cookbook…
+      </main>
+    );
   if (!stored)
     return (
       <main className="wrap pad">
@@ -112,7 +104,9 @@ function Cookbook({ start }: { start: Book }) {
       /* session only */
     }
   }
-  const [book, setBook] = useState(start);
+  const [book, updateBook] = useState(start);
+  const [saving, setSaving] = useState(false);
+  const lastEdit = useRef(start);
   const [englishIds, setEnglishIds] = useState<string[]>(() => {
     try {
       const ids = JSON.parse(localStorage.getItem("savour.english") ?? "[]");
@@ -157,16 +151,34 @@ function Cookbook({ start }: { start: Book }) {
     setDrafts(next);
   }
   const recipes = [...book.recipes, ...samples];
+  function setBook(next: Book) {
+    // Start the write in the action, before rendering or reporting a saved edit.
+    lastEdit.current = next;
+    setSaving(true);
+    const commit = saveBook(next);
+    updateBook(next);
+    void commit
+      .then(
+        () => {
+          if (lastEdit.current === next) setWarning(false);
+        },
+        () => {
+          if (lastEdit.current === next) setWarning(true);
+        },
+      )
+      .finally(() => {
+        if (lastEdit.current === next) setSaving(false);
+      });
+  }
   useEffect(() => {
-    // Only write on changes. A slow first render must not rewrite another tab's storage.
-    if (book === start) return;
-    try {
-      localStorage.setItem(key, JSON.stringify(book));
-      setWarning(false);
-    } catch {
-      setWarning(true);
+    if (!saving && !warning) return;
+    function protect(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
     }
-  }, [book, start]);
+    window.addEventListener("beforeunload", protect);
+    return () => window.removeEventListener("beforeunload", protect);
+  }, [saving, warning]);
   function notify(message: string) {
     setNotice(message);
     clearTimeout(timer.current);
@@ -182,12 +194,13 @@ function Cookbook({ start }: { start: Book }) {
     window.scrollTo(0, 0);
   }
   function toggle(id: string) {
-    setBook({
+    const next = {
       ...book,
       favourites: book.favourites.includes(id)
         ? book.favourites.filter((x) => x !== id)
         : [...book.favourites, id],
-    });
+    };
+    if (canAdd(next)) setBook(next);
   }
   function shop(r: Recipe, n: number) {
     const source = book.recipes.find((item) => item.id === r.id) ?? r;
@@ -334,6 +347,7 @@ function Cookbook({ start }: { start: Book }) {
             <Sync
               book={book}
               apply={setBook}
+              saving={saving}
               history={history}
               setHistory={setHistory}
               onPair={setPaired}

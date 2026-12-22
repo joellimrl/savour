@@ -198,8 +198,19 @@ export async function pair(key: string, name: string, base: string) {
   await del(id, store).catch(() => {});
   return c;
 }
-export const readRemote = (c: Connection) =>
-  request<Snapshot>(c, "GET", "book");
+export async function readRemote(c: Connection): Promise<Snapshot> {
+  const response = await request<Snapshot & { unchanged?: boolean }>(
+    c,
+    "GET",
+    "book?since=" + c.revision,
+    undefined,
+    AbortSignal.timeout(60000),
+  );
+  if (!response.unchanged) return response;
+  if (!c.revision || c.revision !== response.revision)
+    throw Error("Sync version mismatch.");
+  return { ...response, data: JSON.parse(c.base) };
+}
 export const readHistory = (c: Connection, signal: AbortSignal) =>
   request<{ revision: number; events: RecipeEvent[] }>(
     c,
@@ -229,6 +240,12 @@ export function saveRemote(
   previous: Book,
 ) {
   const next = new Map(data.recipes.map((r) => [r.id, r]));
+  const existing = new Map(previous.recipes.map((r) => [r.id, r]));
+  const recipes = data.recipes.map((r) =>
+    revision && JSON.stringify(existing.get(r.id)) === JSON.stringify(r)
+      ? r.id
+      : r,
+  );
   const removed = previous.recipes
     .filter((r) => {
       const after = next.get(r.id);
@@ -239,13 +256,19 @@ export function saveRemote(
       );
     })
     .map((r) => r.id);
-  return request<{ revision: number }>(c, "PUT", "book", {
-    data,
-    revision,
-    format: 3,
-    removed,
-    actor: defaultAuthor() || undefined,
-  });
+  return request<{ revision: number }>(
+    c,
+    "PUT",
+    "book",
+    {
+      data: { ...data, recipes },
+      revision,
+      format: 4,
+      removed,
+      actor: defaultAuthor() || undefined,
+    },
+    AbortSignal.timeout(60000),
+  );
 }
 
 export type ImportedRecipe = {

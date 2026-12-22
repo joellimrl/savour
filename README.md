@@ -8,7 +8,11 @@ A personal cookbook for iPhone, Android and desktop browsers. Open the [live coo
 
 If you have a setup key, open the installed app or browser that you want to pair. Tap the cloud beside Add recipe and enter the key within 15 minutes. Use a new key for each browser.
 
-Changes sync after a short delay, on return to the app, when the network reconnects or via Sync now. The cloud icon shows status. A conflict asks you to choose one complete cookbook. Disconnecting keeps the local copy. Clearing site data removes the device identity, so revoke the old key and pair again.
+Changes sync after a short delay, on return to the app, when the network reconnects or via Sync now. The cloud icon shows status. Disconnecting keeps the local copy. Clearing site data removes the device identity, so revoke the old key and pair again.
+
+Savour compares both devices with the last synced copy. Independent recipes, favourites, meal dates and shopping items combine automatically. Different fields on one recipe can also merge. The original and English text stay together. If edits overlap, open **Cookbook sync → Review changes**. Choose **This device** or **Cloud** for each disputed item, then **Apply choices**. A deletion that conflicts with a new edit or meal also needs a choice. Newer changes invalidate earlier choices.
+
+The cookbook holds **5 MB** including photos and both languages. Check usage under **Cookbook sync → Backup and restore**. If combined changes exceed the limit, sync pauses with both versions intact. Export a backup before freeing space. Reopen Savour on older devices to get the new version before working with large cookbooks. No re-pairing is needed.
 
 ## Recipe authors
 
@@ -88,7 +92,7 @@ Spread kaya over one slice and sandwich the slices together.
 
 Paste text splits labelled text locally and works without pairing. Link imports require an internet connection. Simple measured amounts such as 250 g flour, 250克面粉 and 面粉250克 scale from the original. Ranges, multiple amounts on one line and unrecognised measures can remain unchanged. Verify these before shopping. Matching bilingual ingredient pairs can merge in the list. Savour does not convert units.
 
-Custom recipes, favourites, plans and groceries use browser local storage. Each browser, origin and installed copy may have separate data. Clearing site data removes changes. Devices paired to the same cookbook share changes. Open **Cookbook sync → Backup and restore** to check usage, export a JSON file or preview a restore. The 800 kB limit includes photos. An export excludes pairing credentials. Restoring replaces the entire book and syncs that change. A single local recovery copy is kept before replacement. Save a separate file before changing devices or clearing site data. Sample [photos](PHOTOS.md) and fonts are bundled locally.
+Custom recipes, favourites, plans and groceries use browser storage. Savour moves larger cookbooks to IndexedDB after the first successful save beyond 800 kB and keeps a separate recovery copy there. Each browser, origin and installed copy may have separate data. Clearing site data removes changes. Devices paired to the same cookbook share changes. Open **Cookbook sync → Backup and restore** to export a JSON file or preview a restore. An export excludes pairing credentials. Restoring replaces the local book and syncs that change. Save a separate file before changing devices or clearing site data. Sample [photos](PHOTOS.md) and fonts are bundled locally.
 
 ## Verification
 

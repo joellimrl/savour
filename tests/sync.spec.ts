@@ -20,6 +20,8 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
     revision = 0,
     data: any = null,
     translateCalls = 0,
+    race = false,
+    lastRequestBytes = 0,
     offline = false;
   // Isolate the test double from the production host, even if routing is disabled.
   await context.addInitScript(() => {
@@ -170,7 +172,16 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
       });
     if (path.endsWith("/book?view=version&id=" + version))
       return reply({ recipe: past, revision });
-    if (method === "GET") return reply({ data, revision, translation: true });
+    if (method === "GET") {
+      if (revision && url.searchParams.get("since") === String(revision))
+        return reply({ unchanged: true, revision, translation: true });
+      return reply({ data, revision, translation: true });
+    }
+    if (race) {
+      race = false;
+      data.groceries.push({ text: "From other device", done: false });
+      revision++;
+    }
     if (body.revision !== revision) return reply({}, 409);
     actor = body.actor;
     if (body.restore) {
@@ -185,10 +196,18 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
       };
       return reply({ revision: ++revision });
     }
-    expect(body.format).toBe(3);
+    expect(body.format).toBe(4);
+    lastRequestBytes = Buffer.byteLength(req.postData()!);
     removed = body.removed;
     if (data?.recipes[0]) past = structuredClone(data.recipes[0]);
-    data = body.data;
+    data = {
+      ...body.data,
+      recipes: body.data.recipes.map((r: any) =>
+        typeof r === "string"
+          ? data.recipes.find((old: any) => old.id === r)
+          : r,
+      ),
+    };
     return reply({ revision: ++revision });
   });
   const click = (name: string) =>
@@ -202,6 +221,10 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
   return {
     click,
     book: () => data,
+    lastBytes: () => lastRequestBytes,
+    raceNextWrite: () => {
+      race = true;
+    },
     editor: () => actor,
     removals: () => removed,
     translations: () => translateCalls,
@@ -394,13 +417,15 @@ test("a cached older client dropping English before startup requires a choice", 
   });
   await page.reload();
   await click("Cookbook sync");
-  await expect(page.getByText(/Changed · 迷你面包/)).toBeVisible();
+  await expect(page.getByRole("group", { name: "迷你面包" })).toBeVisible();
   expect(book().recipes[0].english.title).toBe("Mini bread");
-  await click("Use cloud version");
+  await click("Cloud");
+  await click("Apply choices");
+  await expect(page.getByText("Sync now")).toBeVisible();
   await click("Close");
   await expect(page.getByText("Mini bread", { exact: true })).toBeVisible();
 });
-test("pair, save, reload, resolve a conflict and disconnect", async ({
+test("pair, reload and automatically merge independent favourite changes across devices", async ({
   page,
   context,
 }) => {
@@ -411,13 +436,13 @@ test("pair, save, reload, resolve a conflict and disconnect", async ({
   await expect(
     page.getByRole("button", { name: "Unfavourite Basil Pesto Farfalle" }),
   ).toBeVisible();
-  await expect(page.getByLabel("Cookbook sync")).toHaveAttribute(
+  await expect(page.locator("button.sync-button")).toHaveAttribute(
     "title",
     "Synced",
   );
   offline(true);
   await click("Favourite Honey Soy Salmon");
-  await expect(page.getByLabel("Cookbook sync")).toHaveAttribute(
+  await expect(page.locator("button.sync-button")).toHaveAttribute(
     "title",
     "Sync paused",
   );
@@ -425,16 +450,217 @@ test("pair, save, reload, resolve a conflict and disconnect", async ({
   offline(false);
   await click("Cookbook sync");
   await click("Sync now");
-  await expect(page.getByText("Two versions of your cookbook")).toBeVisible();
-  expect(book().favourites).toEqual(["cake"]);
-  await click("Use cloud version");
+  await expect.poll(() => book().favourites).toEqual(["cake", "salmon"]);
   await click("Disconnect device");
   await expect(page.getByLabel("Setup key")).toBeVisible();
   await click("Close");
   await expect(
     page.getByRole("button", { name: "Favourite Basil Pesto Farfalle" }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Unfavourite Honey Soy Salmon" }),
+  ).toBeVisible();
 });
+test("two conflicting edits require a fresh choice if the cloud changes again", async ({
+  page,
+  context,
+}) => {
+  const { click, book, otherDevice, offline } = await paired(page, context);
+  await click("Add recipe");
+  await click("Link");
+  await page.getByLabel("Post link").fill("https://xhslink.com/o/Example");
+  await click("Import recipe");
+  await click("Save recipe");
+  await expect.poll(() => book().recipes.length).toBe(1);
+  await expect(page.locator("button.sync-button")).toHaveAttribute(
+    "title",
+    "Synced",
+  );
+  offline(true);
+  await page.locator("article .card").first().click();
+  await click("Edit recipe");
+  await page.getByLabel("Minutes").fill("77");
+  await page.getByLabel("Author", { exact: true }).fill("Mei");
+  await click("Save recipe");
+  await expect(page.locator("button.sync-button")).toHaveAttribute(
+    "title",
+    "Sync paused",
+  );
+  otherDevice((b) => Object.assign(b.recipes[0], { minutes: 66, servings: 9 }));
+  offline(false);
+  await click("Cookbook sync");
+  await click("Sync now");
+  await expect(
+    page.getByRole("heading", { name: "Review changes" }),
+  ).toBeVisible();
+  await expect(page.getByText(/66 min/)).toBeVisible();
+  const apply = page.getByRole("button", { name: "Apply choices" });
+  await expect(apply).toBeDisabled();
+  await click("This device");
+  await expect(apply).toBeEnabled();
+  if (process.env.SAVOUR_REVIEW_SHOTS)
+    await page.screenshot({
+      path:
+        process.env.TEMP +
+        "/savour-review-" +
+        test.info().project.name +
+        ".png",
+      scale: "css",
+    });
+  otherDevice((b) => {
+    b.recipes[0].minutes = 88;
+  });
+  await apply.click();
+  await expect(page.getByText(/88 min/)).toBeVisible();
+  await expect(apply).toBeDisabled();
+  await click("Cloud");
+  await apply.click();
+  await expect.poll(() => book().recipes[0].author).toBe("Mei");
+  expect(book().recipes[0]).toMatchObject({
+    minutes: 88,
+    servings: 9,
+    english: { title: "Mini bread" },
+  });
+  await expect(page.getByText("Sync now")).toBeVisible();
+});
+
+test("a local quota failure cannot advance the sync baseline or replace the saved copy", async ({
+  page,
+  context,
+}) => {
+  const { book, click } = await paired(page, context);
+  await expect(page.locator("button.sync-button")).toHaveAttribute(
+    "title",
+    "Synced",
+  );
+  const before = structuredClone(book());
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "savour.book.v1")
+        throw new DOMException("Full", "QuotaExceededError");
+      write.call(this, key, value);
+    };
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === "books" && key === "current")
+        throw new DOMException("Full", "QuotaExceededError");
+      return put.call(this, value, key);
+    };
+  });
+  await click("Favourite Basil Pesto Farfalle");
+  await expect(page.locator("button.sync-button")).toHaveAttribute(
+    "title",
+    "Sync paused",
+  );
+  await click("Cookbook sync");
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
+    "Unable to save on this device",
+  );
+  expect(book()).toEqual(before);
+  await page.reload();
+  await expect(page.locator("button.sync-button")).toHaveAttribute(
+    "title",
+    "Synced",
+  );
+  await expect(
+    page.getByRole("button", { name: "Favourite Basil Pesto Farfalle" }),
+  ).toBeVisible();
+  expect(book()).toEqual(before);
+});
+
+test("large backup migrates safely, survives offline reload, retries a race and reuses photos", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90000);
+  const { click, book, offline, lastBytes, raceNextWrite } = await paired(
+    page,
+    context,
+  );
+  await click("Add recipe");
+  await click("Link");
+  await page.getByLabel("Post link").fill("https://xhslink.com/o/Example");
+  await click("Import recipe");
+  await click("Save recipe");
+  await expect.poll(() => book().recipes.length).toBe(1);
+  const saved = book().recipes[0];
+  const photo = saved.photo.split(",")[1];
+  const padded = Buffer.alloc(35000);
+  Buffer.from(photo, "base64").copy(padded);
+  const data = {
+    ...book(),
+    recipes: Array.from({ length: 104 }, (_, i) => ({
+      ...saved,
+      id: "local-photo-" + i,
+      title: "面包 " + i,
+      photo: "data:image/jpeg;base64," + padded.toString("base64"),
+    })),
+  };
+  const buffer = Buffer.from(JSON.stringify({ version: 1, book: data }));
+  expect(buffer.length).toBeGreaterThan(4_800_000);
+  expect(buffer.length).toBeLessThan(5_000_000);
+  await click("Cookbook sync");
+  await page.getByText("Backup and restore").click();
+  await page
+    .getByLabel("Choose backup")
+    .setInputFiles({ name: "full.json", mimeType: "application/json", buffer });
+  await click("Restore cookbook");
+  await expect(page.getByText("Cookbook restored.")).toBeVisible();
+  await expect.poll(() => book().recipes.length, { timeout: 20000 }).toBe(104);
+  await expect(page.locator("button.sync-button")).toHaveAttribute(
+    "title",
+    "Synced",
+    { timeout: 15000 },
+  );
+  expect(book().recipes[103]).toEqual(data.recipes[103]);
+  await click("Preview previous cookbook");
+  await expect(page.getByText(/1 recipe ·/)).toBeVisible();
+  await click("Close");
+  offline(true);
+  await page.reload();
+  await expect(page.locator("article")).toHaveCount(116);
+  await expect(page.locator("article img").first()).toHaveJSProperty(
+    "complete",
+    true,
+  );
+  await click("Favourite Basil Pesto Farfalle");
+  await expect(page.locator("button.sync-button")).toHaveAttribute(
+    "title",
+    "Sync paused",
+  );
+  await page.reload();
+  await expect(
+    page.getByLabel("Unfavourite Basil Pesto Farfalle"),
+  ).toBeVisible();
+  await expect(page.locator("button.sync-button")).toHaveAttribute(
+    "title",
+    "Sync paused",
+  );
+  offline(false);
+  raceNextWrite();
+  await click("Cookbook sync");
+  await click("Sync now");
+  await expect
+    .poll(() => book().favourites.includes("pesto"), { timeout: 20000 })
+    .toBe(true);
+  expect(lastBytes()).toBeLessThan(4000);
+  expect(book().groceries[0].text).toBe("From other device");
+  await expect(page.locator("button.sync-button")).toHaveAttribute(
+    "title",
+    "Synced",
+    { timeout: 15000 },
+  );
+  await page.getByText("Backup and restore").click();
+  const downloading = page.waitForEvent("download");
+  await click("Export cookbook");
+  const stream = await (await downloading).createReadStream();
+  stream.setEncoding("utf8");
+  let json = "";
+  for await (const chunk of stream) json += chunk;
+  expect(JSON.parse(json).book).toEqual(book());
+});
+
 test("import a post into review, edit, save and reopen the original source", async ({
   page,
   context,

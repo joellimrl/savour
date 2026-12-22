@@ -1,7 +1,7 @@
 import { categories, type Book, type Recipe } from "./model.ts";
 
 export const bookKey = "savour.book.v1";
-export const maxBytes = 800000;
+export const maxBytes = 5_000_000;
 export const sizeOf = (book: Book) =>
   new TextEncoder().encode(JSON.stringify(book)).length;
 const same = (a: unknown, b: unknown) =>
@@ -12,6 +12,7 @@ export function mergeEdit(
   base: Recipe,
   draft: Recipe,
   current?: Recipe,
+  chooseLocal?: (group: keyof Recipe) => boolean,
 ): Recipe | undefined {
   if (!current) return;
   const merged = { ...current };
@@ -22,12 +23,16 @@ export function mergeEdit(
     ["category"],
     ["author"],
     ["photo"],
+    ["source"],
   ];
   for (const group of groups) {
     const unchanged = (a: Recipe, b: Recipe) =>
       group.every((k) => same(a[k], b[k]));
     if (unchanged(base, draft)) continue;
-    if (!unchanged(base, current) && !unchanged(draft, current)) return;
+    if (!unchanged(base, current) && !unchanged(draft, current)) {
+      if (!chooseLocal) return;
+      if (!chooseLocal(group[0])) continue;
+    }
     for (const k of group) {
       if (draft[k] === undefined) delete merged[k];
       else Object.assign(merged, { [k]: draft[k] });
@@ -154,21 +159,6 @@ export function validBook(value: unknown): value is Book {
   );
 }
 
-export function differences(local: Book, remote: Book) {
-  const map = new Map(remote.recipes.map((r) => [r.id, r]));
-  const names = local.recipes
-    .filter((r) => !same(r, map.get(r.id)))
-    .map((r) => r.title);
-  const localIds = new Set(local.recipes.map((r) => r.id));
-  return [
-    ...names,
-    ...remote.recipes.filter((r) => !localIds.has(r.id)).map((r) => r.title),
-    ...(["groceries", "meals", "favourites"] as const).filter(
-      (k) => !same(local[k], remote[k]),
-    ),
-  ];
-}
-
 export function readBackup(raw: string) {
   const data = JSON.parse(raw);
   if (
@@ -178,11 +168,4 @@ export function readBackup(raw: string) {
   )
     throw Error("Invalid backup");
   return data.book;
-}
-export function snapshot(book: Book) {
-  if (!validBook(book)) throw Error("Unable to back up this cookbook.");
-  localStorage.setItem(
-    "savour.recovery.v1",
-    JSON.stringify({ version: 1, book }),
-  );
 }
