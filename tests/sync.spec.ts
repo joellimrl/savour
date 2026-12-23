@@ -21,12 +21,24 @@ async function expectReloadBlocked(page: Page, reason: string) {
     page.getByRole("button", { name: "Reload to update" }),
   ).toBeDisabled();
 }
-async function paired(page: Page, context: BrowserContext, quota = false) {
-  const id = randomBytes(8).toString("hex");
-  const key = "sb_" + id + "_" + randomBytes(32).toString("base64url");
+async function paired(
+  page: Page,
+  context: BrowserContext,
+  { quota = false, legacy = false } = {},
+) {
+  const devices = new Map<
+    string,
+    { id: string; translation: boolean; device?: KeyObject }
+  >();
+  const issue = (translation: boolean) => {
+    const id = randomBytes(8).toString("hex");
+    const key = "sb_" + id + "_" + randomBytes(32).toString("base64url");
+    devices.set(key, { id, translation });
+    return key;
+  };
+  const key = issue(!legacy);
   const version = "00000000-0000-4000-8000-000000000001";
-  let device: KeyObject | undefined,
-    past: any,
+  let past: any,
     actor: string | undefined,
     removed: string[] = [],
     revision = 0,
@@ -63,9 +75,11 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
         json,
         headers: { "Access-Control-Allow-Origin": "*" },
       });
-    if (req.headers()["x-auth"] !== key) return reply({}, 401);
+    const entry = devices.get(req.headers()["x-auth"]);
+    if (!entry) return reply({}, 401);
     if (path.endsWith("/device"))
-      device = createPublicKey({ format: "jwk", key: body.publicKey });
+      entry.device ??= createPublicKey({ format: "jwk", key: body.publicKey });
+    const { id, translation, device } = entry;
     const auth = req.headers().authorization;
     const [stamp, nonce, sig] = auth.slice("SavourDevice ".length).split(".");
     const hash = createHash("sha256")
@@ -93,7 +107,23 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
       return reply({}, 403);
     if (path.endsWith("/device")) return reply({ keyId: id, name: body.name });
     if (path.endsWith("/translate")) {
+      if (!translation) return reply({}, 403);
       expect(Object.keys(body).sort()).toEqual(["rows", "script"]);
+      if (body.rows[0] === "水嫩鸡排") {
+        expect(body.rows).toEqual([
+          "水嫩鸡排",
+          "1200 g 鸡胸肉",
+          "盖上锅盖焖熟。",
+        ]);
+        translateCalls++;
+        return reply({
+          rows: [
+            "Tender chicken cutlet",
+            "1200 g chicken breast",
+            "Cover and simmer until cooked.",
+          ],
+        });
+      }
       if (body.script === "zh-Hant") {
         expect(body.rows).toEqual([
           "蒸蛋",
@@ -123,6 +153,18 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
     }
     if (path.endsWith("/import")) {
       if (method !== "POST") return reply({}, 405);
+      if (body.url.endsWith("/cutlets"))
+        return reply({
+          title: "水嫩鸡排",
+          ingredients: ["1200 g 鸡胸肉"],
+          steps: ["盖上锅盖焖熟。"],
+          caption: "",
+          videoText: false,
+          structured: true,
+          minutes: 30,
+          servings: 8,
+          source: body.url,
+        });
       if (body.url.endsWith("/Cutlets/"))
         return reply({
           title: "Chicken cutlets",
@@ -227,8 +269,8 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
       return reply({ recipe: past, revision });
     if (method === "GET") {
       if (revision && url.searchParams.get("since") === String(revision))
-        return reply({ unchanged: true, revision, translation: true });
-      return reply({ data, revision, translation: true });
+        return reply({ unchanged: true, revision, translation });
+      return reply({ data, revision, translation });
     }
     if (race) {
       race = false;
@@ -273,6 +315,7 @@ async function paired(page: Page, context: BrowserContext, quota = false) {
   await click("Close");
   return {
     click,
+    issue,
     book: () => data,
     lastBytes: () => lastRequestBytes,
     raceNextWrite: () => {
@@ -774,6 +817,111 @@ test("unpaired link import explains pairing and keeps paste available", async ({
   await expect(page.getByLabel("Recipe text")).toBeVisible();
 });
 
+test("clear all respects newer shopping items on a paired device", async ({
+  page,
+  context,
+}) => {
+  const { click, book, otherDevice, raceNextWrite } = await paired(
+    page,
+    context,
+  );
+  await click("Shopping list");
+  await page.getByLabel("New item").fill("Milk");
+  await click("Add");
+  await expect.poll(() => book().groceries.length).toBe(1);
+  await click("Clear all");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("1 item from all paired devices");
+  otherDevice((data) => data.groceries.push({ text: "Eggs", done: true }));
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(dialog).toContainText("The list changed.");
+  await expect(dialog.getByRole("button", { name: "Clear all" })).toHaveCount(
+    0,
+  );
+  await click("Close");
+  await expect(page.getByText("1 of 2 bought")).toBeVisible();
+  await click("Clear all");
+  raceNextWrite();
+  await dialog.getByRole("button", { name: "Clear all" }).click();
+  await expect
+    .poll(() => book().groceries)
+    .toEqual([{ text: "From other device", done: false }]);
+  await expect(page.getByText("From other device")).toBeVisible();
+});
+
+test("a legacy pairing keeps the cookbook on failure and can enable English without disconnecting", async ({
+  page,
+  context,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, "Translator", {
+      value: undefined,
+      configurable: true,
+    }),
+  );
+  const { click, book, issue, translations, otherDevice } = await paired(
+    page,
+    context,
+    { legacy: true },
+  );
+  await click("Shopping list");
+  await page.getByLabel("New item").fill("Rice");
+  await click("Add");
+  await expect.poll(() => book().groceries.length).toBe(1);
+  await click("Add recipe");
+  await click("Link");
+  await expect(page.locator(".translation-choice")).toContainText(
+    "Cookbook sync → Update pairing",
+  );
+  await page.getByLabel("Post link").fill("https://xhslink.com/o/cutlets");
+  await click("Import recipe");
+  await expect(page.locator(".translation-options")).toContainText(
+    "Online translation is off for this pairing",
+  );
+  await expect(page.getByLabel("English title")).toHaveValue("");
+  expect(translations()).toBe(0);
+  await click("Close");
+  await click("Cookbook sync");
+  await page.getByText("Update pairing", { exact: true }).click();
+  await page.getByLabel("Setup key").fill(issue(false));
+  await click("Enable online translation");
+  await expect(page.getByRole("alert")).toContainText(
+    "previous pairing is unchanged",
+  );
+  await click("Sync now");
+  await expect(page.locator(".sync-button")).toHaveAttribute("title", "Synced");
+  otherDevice((data) => data.groceries.push({ text: "Apples", done: true }));
+  await page.getByLabel("Setup key").fill(issue(true));
+  await click("Enable online translation");
+  await expect(page.getByText(/Online translation enabled/)).toBeVisible();
+  await expect(page.locator(".sync-button")).toHaveAttribute("title", "Synced");
+  await click("Close");
+  await expect(page.getByText("1 of 2 bought")).toBeVisible();
+  await click("Add recipe");
+  await expect(page.getByText(/Draft resumed/)).toBeVisible();
+  await click("Translate with Azure");
+  await expect(page.getByLabel("English title")).toHaveValue(
+    "Tender chicken cutlet",
+  );
+  await expect(page.getByLabel("English ingredient 1")).toHaveValue(
+    "1200 g chicken breast",
+  );
+  await click("Save recipe");
+  await expect
+    .poll(() => book().recipes[0]?.english?.title)
+    .toBe("Tender chicken cutlet");
+  expect(book().groceries).toHaveLength(2);
+  await page.reload();
+  await click("Add recipe");
+  await click("Link");
+  await page.getByLabel("Post link").fill("https://xhslink.com/o/cutlets");
+  await click("Import recipe");
+  await expect(page.getByLabel("English title")).toHaveValue(
+    "Tender chicken cutlet",
+  );
+  expect(translations()).toBe(2);
+});
+
 test("translate during import, switch while cooking and keep both texts after sync", async ({
   page,
   context,
@@ -895,7 +1043,9 @@ test("free quota keeps the original and offers manual entry without retrying", a
   page,
   context,
 }) => {
-  const { click, translations, book } = await paired(page, context, true);
+  const { click, translations, book } = await paired(page, context, {
+    quota: true,
+  });
   await click("Add recipe");
   await click("Link");
   await page

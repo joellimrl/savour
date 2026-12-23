@@ -90,6 +90,7 @@ function Cookbook({ start }: { start: Book }) {
   const [paired, setPaired] = useState(false);
   const [history, setHistory] = useState<string | null>(null);
   const [market, setMarket] = useState(false);
+  const [clearing, setClearing] = useState<Book["groceries"]>();
   const [compact, setCompact] = useState(() => {
     try {
       return localStorage.getItem("savour.layout") === "list";
@@ -587,7 +588,17 @@ function Cookbook({ start }: { start: Book }) {
           </section>
         ) : (
           <section className="list">
-            <h1>Shopping list</h1>
+            <div className="row shopping-heading">
+              <h1>Shopping list</h1>
+              {groceries.length > 0 && (
+                <button
+                  className="danger"
+                  onClick={() => setClearing(groceries)}
+                >
+                  <Trash2 aria-hidden="true" /> Clear all
+                </button>
+              )}
+            </div>
             <form
               className="row entry"
               onSubmit={(e) => {
@@ -696,6 +707,47 @@ function Cookbook({ start }: { start: Book }) {
           </section>
         )}
       </main>
+      {clearing && (
+        <Dialog close={() => setClearing(undefined)}>
+          <div className="pad">
+            <h2 id="panel-title">Clear shopping list?</h2>
+            {clearing !== groceries ? (
+              <p role="alert">
+                The list changed. Close this message and review the latest
+                items.
+              </p>
+            ) : (
+              <>
+                <p>
+                  This removes{" "}
+                  {groceries.length === 1
+                    ? "1 item"
+                    : `all ${groceries.length} items`}
+                  {paired ? " from all paired devices when they sync" : ""}.{" "}
+                  Your recipes and meal plan stay the same.
+                </p>
+                <div className="actions">
+                  <button
+                    className="secondary"
+                    onClick={() => setClearing(undefined)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    className="primary clear-list"
+                    onClick={() => {
+                      setClearing(undefined);
+                      setBook({ ...book, groceries: [] });
+                    }}
+                  >
+                    Clear all
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </Dialog>
+      )}
       {market && (
         <Dialog close={() => setMarket(false)}>
           <FairPrice items={groceries} recipes={book.recipes} />

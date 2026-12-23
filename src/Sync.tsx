@@ -37,6 +37,22 @@ export const initialBook: Book = {
   groceries: [],
 };
 type Review = { remote: Snapshot; local: Book; conflicts: Conflict[] };
+function SetupKey() {
+  return (
+    <label>
+      Setup key
+      <input
+        required
+        type="password"
+        name="key"
+        placeholder="Paste your setup key"
+        autoComplete="off"
+        spellCheck={false}
+      />
+    </label>
+  );
+}
+
 export function Sync({
   book,
   saving,
@@ -60,6 +76,7 @@ export function Sync({
 }) {
   const [open, setOpen] = useState(false);
   const [device, setDevice] = useState<Connection>();
+  const [replaced, setReplaced] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState<Review>();
@@ -305,6 +322,7 @@ export function Sync({
     return () => clearTimeout(timer);
   }, [book]);
   const pending = device && JSON.stringify(book) !== device.base;
+  const needsSync = !!(pending || conflict || saveFailed || saving);
   const title = saving
     ? "Saving on device"
     : busy
@@ -368,6 +386,59 @@ export function Sync({
                 <p>
                   <strong>{device.name}</strong> · {title}
                 </p>
+                {device.translation ? (
+                  <p className="translation-ready" role="status">
+                    Online translation enabled
+                    {replaced && (
+                      <small>
+                        Pairing updated. The owner can revoke the old connection
+                        ending in {replaced} using /savour devices in Telegram.
+                      </small>
+                    )}
+                  </p>
+                ) : (
+                  <div className="pairing-update">
+                    <strong>Online translation unavailable</strong>
+                    <p>
+                      {needsSync
+                        ? "Sync your changes before updating this pairing."
+                        : "Older setup keys allow imports without translation."}
+                    </p>
+                    <details>
+                      <summary>Update pairing</summary>
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (busy || needsSync) return;
+                          const key = String(
+                            new FormData(e.currentTarget).get("key"),
+                          ).trim();
+                          void run(async () => {
+                            const next = await pair(key, device.name, device);
+                            connect(next);
+                            setReplaced(device.id.slice(-6));
+                            await reconcile(next);
+                          });
+                        }}
+                      >
+                        <p>
+                          The cookbook owner can send <strong>/savour</strong>{" "}
+                          to StreetBot in a private Telegram chat. Paste a fresh
+                          key for this device within 15 minutes. Keep this
+                          pairing until the new key is verified.
+                        </p>
+                        <SetupKey />
+                        <button
+                          disabled={busy || needsSync}
+                          className="secondary full"
+                        >
+                          Enable online translation
+                        </button>
+                      </form>
+                    </details>
+                  </div>
+                )}
+                {error && <p role="alert">{error}</p>}
                 <button
                   className="secondary full"
                   onClick={() => setHistory("")}
@@ -421,6 +492,7 @@ export function Sync({
                     run(async () => {
                       await forget();
                       connect();
+                      setReplaced("");
                       setConflict(undefined);
                     })
                   }
@@ -437,7 +509,7 @@ export function Sync({
                     const c = await pair(
                       String(form.get("key")).trim(),
                       String(form.get("name")).trim(),
-                      JSON.stringify(initialBook),
+                      { base: JSON.stringify(initialBook), revision: 0 },
                     );
                     connect(c);
                     await reconcile(c);
@@ -463,17 +535,7 @@ export function Sync({
                     }
                   />
                 </label>
-                <label>
-                  Setup key
-                  <input
-                    required
-                    type="password"
-                    name="key"
-                    placeholder="Paste your setup key"
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                </label>
+                <SetupKey />
                 <button disabled={!ready || busy} className="primary full">
                   Pair device
                 </button>
@@ -482,7 +544,7 @@ export function Sync({
                 </p>
               </form>
             )}
-            {error && <p role="alert">{error}</p>}
+            {!device && error && <p role="alert">{error}</p>}
             <AuthorSettings />
             <Backup book={book} restore={apply} busy={busy || !!conflict} />
             <AppUpdate

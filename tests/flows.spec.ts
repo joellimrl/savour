@@ -35,6 +35,40 @@ test("find, favourite, scale, plan, shop and reload", async ({ page }) => {
   await button("Favourites").click();
   await expect(page.getByText("Basil Pesto Farfalle")).toBeVisible();
 });
+test("clear all confirms mixed shopping items and preserves the meal plan", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await page.getByText("Basil Pesto Farfalle").first().click();
+  await button("Add to meal plan").click();
+  await button("Save meal").click();
+  await button("Shopping list").click();
+  await expect(button("Clear all")).toHaveCount(0);
+  for (const item of ["Milk", "Eggs"]) {
+    await page.getByLabel("New item").fill(item);
+    await button("Add").click();
+  }
+  await button("Clear all").click();
+  await button("Cancel").click();
+  await page.getByRole("checkbox", { name: "Milk" }).check();
+  await expect(button("Clear bought")).toBeVisible();
+  await button("Clear all").click();
+  const dialog = page.getByRole("dialog", { name: "Clear shopping list?" });
+  await expect(dialog).toContainText("all 2 items");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("checkbox", { name: "Milk" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Eggs" })).not.toBeChecked();
+  await button("Clear all").click();
+  await dialog.getByRole("button", { name: "Clear all" }).click();
+  await expect(page.getByText("Your list is empty")).toBeVisible();
+  await page.reload();
+  await button("Shopping list").click();
+  await expect(page.getByText("Your list is empty")).toBeVisible();
+  await button("Meal plan").click();
+  await expect(page.getByText("Basil Pesto Farfalle")).toBeVisible();
+});
 test("paste, save, cook and delete a recipe", async ({ page }) => {
   await page.goto("/");
   const button = (name: string) =>

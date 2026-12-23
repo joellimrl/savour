@@ -35,7 +35,10 @@ export function useEnglish(
         ? { source: original, english: original.english }
         : undefined,
   );
-  const [online, setOnline] = useState(false);
+  const [access, setAccess] = useState<
+    "checking" | "online" | "limited" | "unpaired" | "unreadable"
+  >("checking");
+  const online = access === "online";
   const [local, setLocal] = useState(false);
   const [manualScript, setScript] = useState<Script>();
   const [status, setStatus] = useState("");
@@ -58,9 +61,12 @@ export function useEnglish(
     let live = true;
     void loadConnection()
       .then((c) => {
-        if (live) setOnline(!!c?.translation);
+        if (live)
+          setAccess(!c ? "unpaired" : c.translation ? "online" : "limited");
       })
-      .catch(() => {});
+      .catch(() => {
+        if (live) setAccess("unreadable");
+      });
     return () => {
       live = false;
       controller.current?.abort();
@@ -160,6 +166,16 @@ export function useEnglish(
     setShowIssues(true);
     return checkEnglish(source, english);
   }
+  const guidance = {
+    checking: "Checking translation access…",
+    online: "Chinese recipe lines go to Azure via cookbook sync.",
+    limited:
+      "Online translation is off for this pairing. Open Cookbook sync → Update pairing to enable it.",
+    unpaired:
+      "For online translation, open the cloud icon and pair this browser in Cookbook sync.",
+    unreadable:
+      "Enable browser storage and check Cookbook sync for translation access.",
+  }[access];
   const preference = (
     <div className="translation-choice">
       <label className="ingredient">
@@ -190,10 +206,12 @@ export function useEnglish(
       {auto && (
         <small>
           {online
-            ? "Chinese recipe lines go to Azure via cookbook sync."
+            ? guidance
             : local
               ? "Uses this device. A language pack may download."
-              : "An offline glossary fills familiar phrases. Enter any missing English yourself."}
+              : access === "checking"
+                ? guidance
+                : "Only common phrases can be filled offline. " + guidance}
         </small>
       )}
     </div>
@@ -251,8 +269,7 @@ export function useEnglish(
           )}
           {!local && !online && (
             <small>
-              Fill any missing English below. Full translation needs a supported
-              browser or a paired Azure connection.
+              {guidance} You can also fill in missing English below.
             </small>
           )}
         </div>

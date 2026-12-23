@@ -52,12 +52,18 @@ Use the button next to Sort to switch between the photo grid and a compact list 
 
 **Add recipe → Paste text** recognises Ingredients / Steps, 食材 / 做法 and 材料 / 步驟. With **Translate Chinese during import** checked, paste and link imports request English before review. Uncheck it to import the original alone. You can also open a saved recipe and choose **Add English**.
 
+Some older pairings can import links but lack permission to translate. Check the cloud icon for **Online translation enabled**. If unavailable, sync changes and open **Cookbook sync → Update pairing**. The owner can request a fresh key with `/savour` in a private Telegram chat with StreetBot. Paste it within 15 minutes and choose **Enable online translation**. Savour verifies the key before replacing the pairing. Repeat on each affected browser. After a successful switch, the owner can revoke the previous connection using `/savour devices` and the old ID ending shown in Savour.
+
+For an open draft, close the editor, update pairing in the same tab, then reopen **Add recipe → Translate with Azure**. This fills missing English and preserves existing edits. Save the original before reloading the app if you still need to install the update.
+
 - A paired, authorised browser with Azure enabled sends only unique Chinese title, ingredient and step lines through the sync service for translation. The service checks the Global Translator F0 account before each batch. A failed check or exhausted quota stops online translation. There is no paid fallback.
 - Without that connection, a supported browser can translate on device and may download a language pack. A small offline glossary can fill common phrases when neither service is available.
 - Review the English beside each original. Check units, times, temperatures and wording. Fill missing lines or turn off **Save English alongside the original**. Closing the panel keeps the working draft in this tab until a reload. A new import replaces the current draft.
 - Change quantities in the original. Recognised numeric edits carry over to English. Reworded lines require review, and filling missing lines preserves your edits. The recipe stores the two texts with shared servings, yield and minutes. Switch languages while cooking without losing your step. Search works in both languages. Viewing saved recipes and shopping never calls a translator.
 
-## FairPrice shopping
+## Shopping list
+
+**Clear bought** removes checked items. **Clear all** asks for confirmation before removing both checked and unchecked items. Clearing syncs across paired devices and leaves recipes, favourites and the meal plan intact. Recipe history cannot restore shopping items.
 
 Open **Shopping list → Shop at FairPrice** for the items you still need. Tap a search term to open FairPrice. The pencil lets you refine the search or paste a FairPrice product page to use next time. Saved matches live in this browser. Reset a match to return to the suggested search. Use **Copy list** to copy unchecked items with their original quantities.
 
