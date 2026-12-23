@@ -26,19 +26,12 @@ async function paired(
   context: BrowserContext,
   { quota = false, legacy = false } = {},
 ) {
-  const devices = new Map<
-    string,
-    { id: string; translation: boolean; device?: KeyObject }
-  >();
-  const issue = (translation: boolean) => {
-    const id = randomBytes(8).toString("hex");
-    const key = "sb_" + id + "_" + randomBytes(32).toString("base64url");
-    devices.set(key, { id, translation });
-    return key;
-  };
-  const key = issue(!legacy);
+  const id = randomBytes(8).toString("hex");
+  const key = "sb_" + id + "_" + randomBytes(32).toString("base64url");
   const version = "00000000-0000-4000-8000-000000000001";
-  let past: any,
+  let device: KeyObject | undefined,
+    translation = !legacy,
+    past: any,
     actor: string | undefined,
     removed: string[] = [],
     revision = 0,
@@ -75,11 +68,9 @@ async function paired(
         json,
         headers: { "Access-Control-Allow-Origin": "*" },
       });
-    const entry = devices.get(req.headers()["x-auth"]);
-    if (!entry) return reply({}, 401);
+    if (req.headers()["x-auth"] !== key) return reply({}, 401);
     if (path.endsWith("/device"))
-      entry.device ??= createPublicKey({ format: "jwk", key: body.publicKey });
-    const { id, translation, device } = entry;
+      device ??= createPublicKey({ format: "jwk", key: body.publicKey });
     const auth = req.headers().authorization;
     const [stamp, nonce, sig] = auth.slice("SavourDevice ".length).split(".");
     const hash = createHash("sha256")
@@ -315,7 +306,9 @@ async function paired(
   await click("Close");
   return {
     click,
-    issue,
+    setTranslation: (ready: boolean) => {
+      translation = ready;
+    },
     book: () => data,
     lastBytes: () => lastRequestBytes,
     raceNextWrite: () => {
@@ -849,7 +842,7 @@ test("clear all respects newer shopping items on a paired device", async ({
   await expect(page.getByText("From other device")).toBeVisible();
 });
 
-test("a legacy pairing keeps the cookbook on failure and can enable English without disconnecting", async ({
+test("sync enables translation for an existing pairing without a new key or cookbook revision", async ({
   page,
   context,
 }) => {
@@ -859,7 +852,7 @@ test("a legacy pairing keeps the cookbook on failure and can enable English with
       configurable: true,
     }),
   );
-  const { click, book, issue, translations, otherDevice } = await paired(
+  const { click, book, setTranslation, translations } = await paired(
     page,
     context,
     { legacy: true },
@@ -871,32 +864,24 @@ test("a legacy pairing keeps the cookbook on failure and can enable English with
   await click("Add recipe");
   await click("Link");
   await expect(page.locator(".translation-choice")).toContainText(
-    "Cookbook sync → Update pairing",
+    "Cookbook sync → Sync now",
   );
   await page.getByLabel("Post link").fill("https://xhslink.com/o/cutlets");
   await click("Import recipe");
   await expect(page.locator(".translation-options")).toContainText(
-    "Online translation is off for this pairing",
+    "Online translation is unavailable",
   );
   await expect(page.getByLabel("English title")).toHaveValue("");
   expect(translations()).toBe(0);
   await click("Close");
   await click("Cookbook sync");
-  await page.getByText("Update pairing", { exact: true }).click();
-  await page.getByLabel("Setup key").fill(issue(false));
-  await click("Enable online translation");
-  await expect(page.getByRole("alert")).toContainText(
-    "previous pairing is unchanged",
-  );
+  await expect(page.getByLabel("Setup key")).toHaveCount(0);
+  setTranslation(true);
   await click("Sync now");
   await expect(page.locator(".sync-button")).toHaveAttribute("title", "Synced");
-  otherDevice((data) => data.groceries.push({ text: "Apples", done: true }));
-  await page.getByLabel("Setup key").fill(issue(true));
-  await click("Enable online translation");
   await expect(page.getByText(/Online translation enabled/)).toBeVisible();
-  await expect(page.locator(".sync-button")).toHaveAttribute("title", "Synced");
   await click("Close");
-  await expect(page.getByText("1 of 2 bought")).toBeVisible();
+  await expect(page.getByText("0 of 1 bought")).toBeVisible();
   await click("Add recipe");
   await expect(page.getByText(/Draft resumed/)).toBeVisible();
   await click("Translate with Azure");
@@ -910,7 +895,7 @@ test("a legacy pairing keeps the cookbook on failure and can enable English with
   await expect
     .poll(() => book().recipes[0]?.english?.title)
     .toBe("Tender chicken cutlet");
-  expect(book().groceries).toHaveLength(2);
+  expect(book().groceries).toEqual([{ text: "Rice", done: false }]);
   await page.reload();
   await click("Add recipe");
   await click("Link");
@@ -920,6 +905,36 @@ test("a legacy pairing keeps the cookbook on failure and can enable English with
     "Tender chicken cutlet",
   );
   expect(translations()).toBe(2);
+});
+
+test("a reconnect updates the open review without sending text until requested", async ({
+  page,
+  context,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, "Translator", {
+      value: undefined,
+      configurable: true,
+    }),
+  );
+  const { click, setTranslation, translations } = await paired(page, context, {
+    legacy: true,
+  });
+  await click("Add recipe");
+  await click("Link");
+  await page.getByLabel("Post link").fill("https://xhslink.com/o/cutlets");
+  await click("Import recipe");
+  await expect(page.getByLabel("English title")).toHaveValue("");
+  await page.getByLabel("English step 1").fill("My favourite method");
+  setTranslation(true);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(
+    page.getByRole("button", { name: "Translate with Azure" }),
+  ).toBeVisible();
+  expect(translations()).toBe(0);
+  await expect(page.getByLabel("English step 1")).toHaveValue(
+    "My favourite method",
+  );
 });
 
 test("translate during import, switch while cooking and keep both texts after sync", async ({

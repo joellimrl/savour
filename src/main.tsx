@@ -36,6 +36,7 @@ import {
 } from "./model";
 import { checkEnglish, guessScript, han } from "./bilingual";
 import { Sync, initialBook } from "./Sync";
+import { isPaired, PairingContext, type Pairing } from "./Pairing";
 import { Backup } from "./Backup";
 import { validBook, mergeEdit, sizeOf, maxBytes } from "./cookbook";
 import { loadBook, saveBook } from "./storage";
@@ -87,7 +88,8 @@ function App() {
   return <Cookbook start={stored} />;
 }
 function Cookbook({ start }: { start: Book }) {
-  const [paired, setPaired] = useState(false);
+  const [pairing, setPairing] = useState<Pairing>("checking");
+  const paired = isPaired(pairing);
   const [history, setHistory] = useState<string | null>(null);
   const [market, setMarket] = useState(false);
   const [clearing, setClearing] = useState<Book["groceries"]>();
@@ -317,7 +319,7 @@ function Cookbook({ start }: { start: Book }) {
       JSON.stringify(detail.r);
   const done = groceries.filter((i) => i.done).length;
   return (
-    <>
+    <PairingContext value={pairing}>
       <header>
         <div className="wrap bar">
           <button
@@ -354,7 +356,7 @@ function Cookbook({ start }: { start: Book }) {
               saveFailed={warning}
               history={history}
               setHistory={setHistory}
-              onPair={setPaired}
+              onPair={setPairing}
               notify={notify}
             />
             <button className="primary add" onClick={() => setEditor(null)}>
@@ -803,7 +805,7 @@ function Cookbook({ start }: { start: Book }) {
           {notice}
         </div>
       )}
-    </>
+    </PairingContext>
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

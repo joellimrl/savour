@@ -1,4 +1,4 @@
-import { createStore, get, del, update } from "idb-keyval";
+import { createStore, get, set, del, update } from "idb-keyval";
 import type { Book, Recipe } from "./model";
 import { defaultAuthor } from "./Author";
 
@@ -48,19 +48,7 @@ export type RecipeEvent = {
   available: boolean;
 };
 export const loadConnection = () => get<Connection>("current", store);
-// A sync finishing in another tab must not bring back an older pairing.
-function saveConnection(c: Connection, expectedId?: string) {
-  return update<Connection>(
-    "current",
-    (saved) => {
-      if (saved?.id !== expectedId || (saved && saved.revision > c.revision))
-        throw Error("The connection changed in another tab. Reopen Savour.");
-      return c;
-    },
-    store,
-  );
-}
-export const remember = (c: Connection) => saveConnection(c, c.id);
+export const remember = (c: Connection) => set("current", c, store);
 export const forget = () => del("current", store);
 export class SyncError extends Error {
   status: number;
@@ -133,7 +121,7 @@ async function request<T>(
       const messages: Record<number, string> = {
         400: "Check that the recipe contains Chinese text and fits within 8,000 characters and 200 lines.",
         401: "Pair this browser with a new key to translate online.",
-        403: "Check translation access in Cookbook sync. Sync now, then update pairing if needed.",
+        403: "Couldn’t verify this device. Open Cookbook sync and choose Sync now.",
         404: "Online translation is unavailable. You can enter English below.",
         422: "The translation did not match the original lines or numbers. Check the original or enter English below.",
         429: "Please wait a minute before translating again.",
@@ -196,16 +184,11 @@ async function request<T>(
   }
   return res.json();
 }
-export async function pair(
-  key: string,
-  name: string,
-  start: Pick<Connection, "base" | "revision"> & { id?: string },
-) {
+export async function pair(key: string, name: string, base: string) {
   if (!window.isSecureContext || !crypto.subtle)
     throw Error("Open Savour over HTTPS to pair a browser.");
   const id = /^sb_([a-f0-9]{16})_[A-Za-z0-9_-]{43}$/.exec(key)?.[1];
   if (!id) throw Error("Paste the complete setup key.");
-  if (id === start.id) throw Error("Use a new setup key from /savour.");
   const keys = await crypto.subtle.generateKey(
     { name: "ECDSA", namedCurve: "P-256" },
     false,
@@ -223,30 +206,13 @@ export async function pair(
   await update<Identity>(id, (old) => old ?? candidate, store);
   const identity = await get<Identity>(id, store);
   if (!identity) throw Error("Device storage is unavailable.");
-  const c: Connection = {
-    ...identity,
-    key,
-    id,
-    name,
-    revision: start.revision,
-    base: start.base,
-  };
+  const c: Connection = { ...identity, key, id, name, revision: 0, base };
   const result = await request<{ keyId: string }>(c, "POST", "device", {
     name,
     publicKey: c.publicKey,
   });
   if (result.keyId !== id) throw Error("Device identity mismatch.");
-  if (start.id) {
-    // Verify the replacement before switching. Keep the last common cookbook
-    // revision so updating access cannot replay old edits as new additions.
-    const remote = await readRemote(c);
-    if (remote.revision < start.revision || remote.translation !== true)
-      throw Error(
-        "Couldn’t verify translation access. Your previous pairing is unchanged.",
-      );
-    c.translation = true;
-  }
-  await saveConnection(c, start.id);
+  await remember(c);
   await del(id, store).catch(() => {});
   return c;
 }
@@ -367,7 +333,7 @@ export async function translateRows(
   if (!device?.translation)
     throw new SyncError(
       403,
-      "Pair with translation access or enter English here.",
+      "Check online translation in Cookbook sync or enter English here.",
     );
   const response = await request<{ rows: string[] }>(
     device,

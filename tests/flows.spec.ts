@@ -58,6 +58,7 @@ test("clear all confirms mixed shopping items and preserves the meal plan", asyn
   const dialog = page.getByRole("dialog", { name: "Clear shopping list?" });
   await expect(dialog).toContainText("all 2 items");
   await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: "Milk" })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "Eggs" })).not.toBeChecked();
   await button("Clear all").click();

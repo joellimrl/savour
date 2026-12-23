@@ -1,13 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { ChevronRight, ExternalLink, Link2, LoaderCircle } from "lucide-react";
 import { reviewPost } from "./bilingual";
 import type { ImportDraft } from "./importEstimates";
-import {
-  importRecipe,
-  loadConnection,
-  SyncError,
-  type ImportedRecipe,
-} from "./device";
+import { importRecipe, SyncError, type ImportedRecipe } from "./device";
+import { isPaired, PairingContext } from "./Pairing";
 
 export function PostLink({ source }: { source?: string }) {
   if (
@@ -34,26 +30,14 @@ export function LinkImport({
 }: {
   review: (post: ImportedRecipe) => void;
 }) {
-  const [paired, setPaired] = useState<boolean>();
+  const pairing = useContext(PairingContext);
+  const paired = isPaired(pairing);
   const [link, setLink] = useState("");
   const [error, setError] = useState("");
   const [multiple, setMultiple] = useState<ImportedRecipe>();
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
-  useEffect(() => {
-    let active = true;
-    loadConnection()
-      .then((device) => {
-        if (active) setPaired(Boolean(device));
-      })
-      .catch(() => {
-        if (active) setError("Enable browser storage to use link imports.");
-      });
-    return () => {
-      active = false;
-      pending.current?.abort();
-    };
-  }, []);
+  useEffect(() => () => pending.current?.abort(), []);
   async function submit() {
     if (!paired || pending.current) return;
     const urls = link.match(/https?:\/\/[^\s<>"'，。！？【】]+/gi);
@@ -138,7 +122,10 @@ export function LinkImport({
         Import a public Instagram or Xiaohongshu (Rednote) post. Review the
         recipe before saving.
       </p>
-      {paired === false && (
+      {pairing === "unreadable" && (
+        <p role="alert">Enable browser storage to use link imports.</p>
+      )}
+      {pairing === "unpaired" && (
         <p className="import-note">
           Pair this browser first using the cloud button beside Add recipe. You
           can still use Paste text without pairing.

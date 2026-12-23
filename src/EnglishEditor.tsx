@@ -1,12 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Languages } from "lucide-react";
 import { canTranslateHere, translateHere } from "./onDevice";
-import {
-  loadConnection,
-  translateRows,
-  SyncError,
-  type Script,
-} from "./device";
+import { translateRows, SyncError, type Script } from "./device";
+import { PairingContext } from "./Pairing";
 import {
   align,
   batches,
@@ -35,9 +31,7 @@ export function useEnglish(
         ? { source: original, english: original.english }
         : undefined,
   );
-  const [access, setAccess] = useState<
-    "checking" | "online" | "limited" | "unpaired" | "unreadable"
-  >("checking");
+  const access = useContext(PairingContext);
   const online = access === "online";
   const [local, setLocal] = useState(false);
   const [manualScript, setScript] = useState<Script>();
@@ -57,21 +51,7 @@ export function useEnglish(
       issue(line, values[i]) ||
       (values[i].length > (i ? 4000 : 100) ? "Shorten this line." : ""),
   );
-  useEffect(() => {
-    let live = true;
-    void loadConnection()
-      .then((c) => {
-        if (live)
-          setAccess(!c ? "unpaired" : c.translation ? "online" : "limited");
-      })
-      .catch(() => {
-        if (live) setAccess("unreadable");
-      });
-    return () => {
-      live = false;
-      controller.current?.abort();
-    };
-  }, []);
+  useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
     let live = true;
     void canTranslateHere(script).then((ok) => {
@@ -169,10 +149,9 @@ export function useEnglish(
   const guidance = {
     checking: "Checking translation access…",
     online: "Chinese recipe lines go to Azure via cookbook sync.",
-    limited:
-      "Online translation is off for this pairing. Open Cookbook sync → Update pairing to enable it.",
-    unpaired:
-      "For online translation, open the cloud icon and pair this browser in Cookbook sync.",
+    paired:
+      "Online translation is unavailable. Open Cookbook sync → Sync now to check again.",
+    unpaired: "Connect through Cookbook sync for online translation.",
     unreadable:
       "Enable browser storage and check Cookbook sync for translation access.",
   }[access];
