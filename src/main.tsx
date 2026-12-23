@@ -349,6 +349,8 @@ function Cookbook({ start }: { start: Book }) {
               book={book}
               apply={setBook}
               saving={saving}
+              hasDrafts={drafts.size > 0}
+              saveFailed={warning}
               history={history}
               setHistory={setHistory}
               onPair={setPaired}

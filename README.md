@@ -4,6 +4,12 @@ A personal cookbook for iPhone, Android and desktop browsers. Open the [live coo
 
 [Phone preview](docs/phone.png) · [Desktop preview](docs/desktop.png)
 
+## Check for app updates
+
+Open the cloud button beside **Add recipe** and scroll to the bottom of **Cookbook sync**. Savour shows the app version and build number there. Select **Check for updates** while online. If a new build is ready, save any drafts and choose **Reload to update**. Updating keeps this browser paired. **Sync now** refreshes cookbook data separately.
+
+If the version is missing, finish your edits and close and reopen Savour while online. The older app updates in the background and may need a second reload. Keep the site's storage intact.
+
 ## Optional sync
 
 If you have a setup key, open the installed app or browser that you want to pair. Tap the cloud beside Add recipe and enter the key within 15 minutes. Use a new key for each browser.

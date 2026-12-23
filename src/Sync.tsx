@@ -12,6 +12,7 @@ import { RecipeHistory } from "./RecipeHistory";
 import { Dialog } from "./panels";
 import { Backup } from "./Backup";
 import { AuthorSettings } from "./Author";
+import { AppUpdate } from "./AppUpdate";
 import { validBook, sizeOf, maxBytes } from "./cookbook";
 import { snapshot, saveBook } from "./storage";
 import { mergeBooks, type Choices, type Conflict } from "./merge";
@@ -39,6 +40,8 @@ type Review = { remote: Snapshot; local: Book; conflicts: Conflict[] };
 export function Sync({
   book,
   saving,
+  hasDrafts,
+  saveFailed,
   apply,
   history,
   setHistory,
@@ -47,6 +50,8 @@ export function Sync({
 }: {
   book: Book;
   saving: boolean;
+  hasDrafts: boolean;
+  saveFailed: boolean;
   apply: (b: Book) => void;
   history: string | null;
   setHistory: (recipeId: string | null) => void;
@@ -480,6 +485,19 @@ export function Sync({
             {error && <p role="alert">{error}</p>}
             <AuthorSettings />
             <Backup book={book} restore={apply} busy={busy || !!conflict} />
+            <AppUpdate
+              blocked={
+                hasDrafts
+                  ? "Save or discard your recipe draft before reloading."
+                  : saveFailed
+                    ? "Back up your cookbook and fix the save error before reloading."
+                    : conflict
+                      ? "Resolve cookbook changes before reloading."
+                      : busy || saving
+                        ? "Wait for saving and sync to finish."
+                        : ""
+              }
+            />
           </div>
         </Dialog>
       )}

@@ -9,6 +9,18 @@ import {
 } from "node:crypto";
 test.use({ serviceWorkers: "block" });
 import type { BrowserContext, Page } from "@playwright/test";
+async function expectReloadBlocked(page: Page, reason: string) {
+  await page.route("**/version.json?*", (route) =>
+    route.fulfill({ json: { version: "1.0.0", build: "999999" } }),
+  );
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await expect(page.getByRole("region", { name: "App updates" })).toContainText(
+    reason,
+  );
+  await expect(
+    page.getByRole("button", { name: "Reload to update" }),
+  ).toBeDisabled();
+}
 async function paired(page: Page, context: BrowserContext, quota = false) {
   const id = randomBytes(8).toString("hex");
   const key = "sb_" + id + "_" + randomBytes(32).toString("base64url");
@@ -535,6 +547,7 @@ test("two conflicting edits require a fresh choice if the cloud changes again", 
     page.getByRole("heading", { name: "Review changes" }),
   ).toBeVisible();
   await expect(page.getByText(/66 min/)).toBeVisible();
+  await expectReloadBlocked(page, "Resolve cookbook changes");
   const apply = page.getByRole("button", { name: "Apply choices" });
   await expect(apply).toBeDisabled();
   await click("This device");
@@ -598,6 +611,7 @@ test("a local quota failure cannot advance the sync baseline or replace the save
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
     "Unable to save on this device",
   );
+  await expectReloadBlocked(page, "fix the save error");
   expect(book()).toEqual(before);
   await page.reload();
   await expect(page.locator("button.sync-button")).toHaveAttribute(
