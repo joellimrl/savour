@@ -3,6 +3,7 @@ import { Languages } from "lucide-react";
 import { canTranslateHere, translateHere } from "./onDevice";
 import { translateRows, SyncError, type Script } from "./device";
 import { PairingContext } from "./Pairing";
+import { DraftStatus, englishKey, useAutosave, useDrafts } from "./drafts";
 import {
   align,
   batches,
@@ -23,6 +24,7 @@ export function useEnglish(
   source: RecipeText,
   original?: Recipe | null,
   resume?: RecipeText,
+  preferences?: { auto?: boolean; script?: Script },
 ) {
   const [draft, setDraft] = useState<Draft | undefined>(() =>
     resume
@@ -34,11 +36,13 @@ export function useEnglish(
   const access = useContext(PairingContext);
   const online = access === "online";
   const [local, setLocal] = useState(false);
-  const [manualScript, setScript] = useState<Script>();
+  const [manualScript, setScript] = useState<Script | undefined>(
+    preferences?.script,
+  );
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [showIssues, setShowIssues] = useState(false);
-  const [auto, setAuto] = useState(true);
+  const [auto, setAuto] = useState(preferences?.auto ?? true);
   const controller = useRef<AbortController | null>(null);
   const script = manualScript ?? guessScript(flatten(source).join(""));
   const raw = flatten(source);
@@ -331,31 +335,40 @@ export function useEnglish(
     startImport,
     hasChinese,
     auto,
+    manualScript,
     stop,
     showIssues,
   };
 }
 
-// Recover a closed review only while its exact original is still in memory.
-const reviews = new WeakMap<Recipe, RecipeText>();
 export function EnglishEditor({
-  recipe,
+  recipe: current,
   save,
   cancel,
 }: {
   recipe: Recipe;
-  save: (english: RecipeText) => string;
+  save: (base: Recipe, english: RecipeText, copy?: boolean) => string;
   cancel: () => void;
 }) {
+  const drafts = useDrafts();
+  const slot = englishKey(current);
+  const [resume] = useState(() => {
+    const draft = drafts.get(slot);
+    return draft?.kind === "english" ? draft : undefined;
+  });
+  const recipe = resume?.original ?? current;
   const source = {
     title: recipe.title,
     ingredients: recipe.ingredients,
     steps: recipe.steps,
   };
-  const en = useEnglish(source, recipe, reviews.get(recipe));
-  useEffect(() => {
-    reviews.set(recipe, en.english);
-  }, [recipe, en.english]);
+  const en = useEnglish(source, recipe, resume?.english, resume);
+  useAutosave(() => ({
+    kind: "english",
+    original: recipe,
+    english: en.english,
+    script: en.manualScript,
+  }));
   const [message, setMessage] = useState("");
   return (
     <form
@@ -367,30 +380,33 @@ export function EnglishEditor({
           setMessage("Review the highlighted lines before saving.");
           return;
         }
-        const error = save(en.english);
+        const error = save(
+          recipe,
+          en.english,
+          (e.nativeEvent as SubmitEvent).submitter?.getAttribute("name") ===
+            "copy",
+        );
         if (error) {
           setMessage(error);
           return;
         }
-        reviews.delete(recipe);
         cancel();
       }}
     >
       <h2 id="panel-title">
         {recipe.english ? "Edit English" : "Add English"}
       </h2>
+      <DraftStatus slot={slot} resumed={!!resume} discard={cancel} />
       {en.controls}
       {message && <p role="alert">{message}</p>}
+      {message.startsWith("This recipe changed") && (
+        <button className="secondary full" name="copy">
+          Save a separate copy
+        </button>
+      )}
       <div className="actions">
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => {
-            reviews.delete(recipe);
-            cancel();
-          }}
-        >
-          Cancel
+        <button type="button" className="secondary" onClick={cancel}>
+          Back
         </button>
         <button disabled={en.busy} className="primary">
           Save English

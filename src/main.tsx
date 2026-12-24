@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import {
   combine,
+  localId,
   scale,
   categories,
   type Recipe,
@@ -44,11 +45,22 @@ import { InstallButton } from "./InstallButton";
 import { FairPrice } from "./FairPrice";
 import { IngredientIcon } from "./IngredientIcon";
 import { samples } from "./recipes";
-import { Editor, Detail, Dialog, type WorkInProgress } from "./panels";
+import { Editor, Detail, Dialog } from "./panels";
+import {
+  DraftContext,
+  DraftShelf,
+  editKey,
+  englishKey,
+  loadDrafts,
+  DraftStore,
+  useDrafts,
+  type WorkInProgress,
+} from "./drafts";
 import "@fontsource-variable/dm-sans/index.css";
 import "@fontsource-variable/fraunces/index.css";
 import "./styles.css";
 import "./review.css";
+import "./drafts.css";
 
 const tabs = ["Recipes", "Meal plan", "Shopping list"] as const;
 const navIcons = [BookOpen, CalendarDays, ShoppingBasket];
@@ -65,10 +77,12 @@ function Photo({ recipe: r }: { recipe: Recipe }) {
 }
 function App() {
   const [stored, setStored] = useState<Book | null>();
+  const [localDrafts, setLocalDrafts] = useState<DraftStore>();
   useEffect(() => {
     void loadBook(initialBook).then(setStored);
+    void loadDrafts().then(setLocalDrafts);
   }, []);
-  if (stored === undefined)
+  if (stored === undefined || !localDrafts)
     return (
       <main className="wrap pad" role="status">
         Opening cookbook…
@@ -85,9 +99,14 @@ function App() {
         <Backup book={null} restore={setStored} />
       </main>
     );
-  return <Cookbook start={stored} />;
+  return (
+    <DraftContext value={localDrafts}>
+      <Cookbook start={stored} />
+    </DraftContext>
+  );
 }
 function Cookbook({ start }: { start: Book }) {
+  const drafts = useDrafts();
   const [pairing, setPairing] = useState<Pairing>("checking");
   const paired = isPaired(pairing);
   const [history, setHistory] = useState<string | null>(null);
@@ -138,21 +157,25 @@ function Cookbook({ start }: { start: Book }) {
   const [filter, setFilter] = useState(filters[0]),
     [query, setQuery] = useState(""),
     [sort, setSort] = useState("Recently added");
-  const [detail, setDetail] = useState<{ r: Recipe; n: number } | null>(null),
-    [editor, setEditor] = useState<Recipe | null | false>(false);
+  const [detail, setDetail] = useState<{
+      r: Recipe;
+      n: number;
+      translate?: boolean;
+    } | null>(null),
+    [editor, setEditor] = useState<{
+      r: Recipe | null;
+      resume?: WorkInProgress;
+    }>();
   const [notice, setNotice] = useState(""),
     [warning, setWarning] = useState(false);
   const timer = useRef(0);
-  const getDraft = useRef<() => WorkInProgress | undefined>(null);
-  const [drafts, setDrafts] = useState(
-    new Map<Recipe | null, WorkInProgress>(),
-  );
-  function rememberDraft(draft?: WorkInProgress) {
-    if (editor === false) return;
-    const next = new Map(drafts);
-    if (draft) next.set(editor, draft);
-    else next.delete(editor);
-    setDrafts(next);
+  function openEditor(r: Recipe | null) {
+    const saved = drafts.get(editKey(r));
+    setEditor(
+      saved?.kind === "recipe"
+        ? { r: saved.original, resume: saved.form }
+        : { r },
+    );
   }
   const recipes = [...book.recipes, ...samples];
   function setBook(next: Book) {
@@ -173,16 +196,18 @@ function Cookbook({ start }: { start: Book }) {
       .finally(() => {
         if (lastEdit.current === next) setSaving(false);
       });
+    return commit;
   }
   useEffect(() => {
-    if (!saving && !warning) return;
     function protect(event: BeforeUnloadEvent) {
+      const { pending, errors } = drafts.snapshot();
+      if (!saving && !warning && !pending.size && !errors.size) return;
       event.preventDefault();
       event.returnValue = true;
     }
     window.addEventListener("beforeunload", protect);
     return () => window.removeEventListener("beforeunload", protect);
-  }, [saving, warning]);
+  }, [saving, warning, drafts]);
   function notify(message: string) {
     setNotice(message);
     clearTimeout(timer.current);
@@ -221,13 +246,14 @@ function Cookbook({ start }: { start: Book }) {
     notify("Ingredients added to shopping list");
   }
   function save(draft: Recipe, copy = false) {
+    const base = editor?.r;
     const r = copy
-      ? { ...draft, id: "local-" + crypto.randomUUID() }
-      : editor
+      ? { ...draft, id: localId() }
+      : base
         ? mergeEdit(
-            editor,
+            base,
             draft,
-            book.recipes.find((x) => x.id === editor.id),
+            book.recipes.find((x) => x.id === base.id),
           )
         : draft;
     if (!r)
@@ -237,34 +263,39 @@ function Cookbook({ start }: { start: Book }) {
       return "Check the name, source and recipe fields before saving. Names can have up to 100 characters.";
     if (sizeOf({ ...book, recipes }) > maxBytes)
       return "This cookbook is over the sync limit. Export a backup or remove a photo first.";
-    setBook({
+    const commit = setBook({
       ...book,
       recipes,
     });
-    if (!r.english || !editor || !editor.english)
-      chooseLanguage(r.id, !!r.english);
-    rememberDraft();
-    setEditor(false);
+    if (!r.english || !editor?.r?.english) chooseLanguage(r.id, !!r.english);
+    drafts.clearAfterSave(editKey(editor?.r ?? null), commit);
+    setEditor(undefined);
     go("Recipes");
     reset();
     notify("Recipe saved");
     return "";
   }
-  function saveEnglish(original: Recipe, english: RecipeText) {
+  function saveEnglish(original: Recipe, english: RecipeText, copy = false) {
+    const revised = copy
+      ? { ...original, english, id: localId() }
+      : mergeEdit(
+          original,
+          { ...original, english },
+          book.recipes.find((r) => r.id === original.id),
+        );
+    if (!revised)
+      return "This recipe changed or was deleted on another device. Save a separate copy to keep your English.";
+    const recipes = copy
+      ? [revised, ...book.recipes]
+      : book.recipes.map((r) => (r.id === original.id ? revised : r));
     if (
-      JSON.stringify(book.recipes.find((r) => r.id === original.id)) !==
-      JSON.stringify(original)
+      !validBook({ ...book, recipes }) ||
+      sizeOf({ ...book, recipes }) > maxBytes
     )
-      return "This recipe changed on another device. Reopen it before saving English.";
-    const revised = { ...original, english };
-    const recipes = book.recipes.map((r) =>
-      r.id === original.id ? revised : r,
-    );
-    if (sizeOf({ ...book, recipes }) > maxBytes)
       return "Over the sync limit. Free up space before saving English.";
-    setBook({ ...book, recipes });
+    drafts.clearAfterSave(englishKey(original), setBook({ ...book, recipes }));
     setDetail((current) => current && { ...current, r: revised });
-    chooseLanguage(original.id, true);
+    chooseLanguage(revised.id, true);
     notify("English saved alongside the original");
     return "";
   }
@@ -352,14 +383,13 @@ function Cookbook({ start }: { start: Book }) {
               book={book}
               apply={setBook}
               saving={saving}
-              hasDrafts={drafts.size > 0}
               saveFailed={warning}
               history={history}
               setHistory={setHistory}
               onPair={setPairing}
               notify={notify}
             />
-            <button className="primary add" onClick={() => setEditor(null)}>
+            <button className="primary add" onClick={() => openEditor(null)}>
               <Plus />
               Add recipe
             </button>
@@ -441,6 +471,19 @@ function Cookbook({ start }: { start: Book }) {
                 </button>
               </div>
             </div>
+            <DraftShelf
+              resume={(d) => {
+                if (d.kind === "recipe") openEditor(d.original);
+                else
+                  setDetail({
+                    r:
+                      book.recipes.find((r) => r.id === d.original.id) ??
+                      d.original,
+                    n: d.original.servings,
+                    translate: true,
+                  });
+              }}
+            />
             <div className={compact ? "compact-recipes" : "grid"}>
               {visible.map((r) => {
                 const fav = book.favourites.includes(r.id);
@@ -758,6 +801,7 @@ function Cookbook({ start }: { start: Book }) {
       {detail && (
         <Dialog close={() => setDetail(null)}>
           <Detail
+            translate={detail.translate}
             stale={!!stale}
             recipe={detail.r}
             history={
@@ -770,32 +814,32 @@ function Cookbook({ start }: { start: Book }) {
             }
             english={englishIds.includes(detail.r.id)}
             chooseLanguage={(english) => chooseLanguage(detail.r.id, english)}
-            saveEnglish={(translation) => saveEnglish(detail.r, translation)}
+            saveEnglish={saveEnglish}
             initial={detail.n}
             plan={plan}
             shop={shop}
             edit={() => {
-              setEditor(detail.r);
+              openEditor(detail.r);
               setDetail(null);
             }}
             remove={() => remove(detail.r.id)}
           />
         </Dialog>
       )}
-      {editor !== false && (
-        <Dialog
-          close={() => {
-            rememberDraft(getDraft.current?.());
-            setEditor(false);
-          }}
-        >
+      {editor && (
+        <Dialog close={() => setEditor(undefined)}>
           <Editor
-            key={drafts.has(editor) ? "resume" : "new"}
-            ref={getDraft}
-            recipe={editor}
+            key={editor.resume ? "resume" : "new"}
+            recipe={editor.r}
+            recipes={book.recipes}
             save={save}
-            resume={drafts.get(editor)}
-            discard={() => rememberDraft()}
+            resume={editor.resume}
+            discard={() => setEditor(undefined)}
+            openExisting={(recipe, clearLink) => {
+              if (clearLink) void drafts.change("new");
+              setEditor(undefined);
+              setDetail({ r: recipe, n: recipe.servings });
+            }}
           />
         </Dialog>
       )}

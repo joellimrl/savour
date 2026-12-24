@@ -53,15 +53,15 @@ test.describe("manual reload", () => {
     await page.goto("/");
     await click(page, "Add recipe");
     await page.getByLabel("Recipe name").fill("Unfinished cake");
+    await expect(page.getByText("Draft saved on this device")).toBeVisible();
     await click(page, "Close");
-    const panel = await open(page);
+    await open(page);
     await click(page, "Check for updates");
-    await expect(panel).toContainText("Save or discard");
-    await expect(
-      page.getByRole("button", { name: "Reload to update" }),
-    ).toBeDisabled();
-    await click(page, "Close");
-    await click(page, "Add recipe");
+    await Promise.all([
+      page.waitForEvent("load"),
+      click(page, "Reload to update"),
+    ]);
+    await page.getByRole("button", { name: /Unfinished cake.*Resume/ }).click();
     await expect(page.getByLabel("Recipe name")).toHaveValue("Unfinished cake");
   });
   test("reload is explicit and preserves the saved cookbook", async ({

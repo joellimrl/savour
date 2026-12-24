@@ -37,6 +37,7 @@ async function paired(
     revision = 0,
     data: any = null,
     translateCalls = 0,
+    importCalls = 0,
     race = false,
     lastRequestBytes = 0,
     offline = false;
@@ -143,6 +144,7 @@ async function paired(
       });
     }
     if (path.endsWith("/import")) {
+      importCalls++;
       if (method !== "POST") return reply({}, 405);
       if (body.url.endsWith("/cutlets"))
         return reply({
@@ -317,6 +319,7 @@ async function paired(
     editor: () => actor,
     removals: () => removed,
     translations: () => translateCalls,
+    imports: () => importCalls,
     offline: (state: boolean) => {
       offline = state;
     },
@@ -900,7 +903,8 @@ test("sync enables translation for an existing pairing without a new key or cook
   await click("Add recipe");
   await click("Link");
   await page.getByLabel("Post link").fill("https://xhslink.com/o/cutlets");
-  await click("Import recipe");
+  await expect(page.getByLabel("Possible duplicate")).toContainText("水嫩鸡排");
+  await click("Import anyway");
   await expect(page.getByLabel("English title")).toHaveValue(
     "Tender chicken cutlet",
   );
@@ -1083,7 +1087,7 @@ test("HTTP XHS shares show precise errors and translate only the chosen recipe",
   page,
   context,
 }) => {
-  const { click } = await paired(page, context);
+  const { click, imports, translations } = await paired(page, context);
   await click("Add recipe");
   await click("Link");
   const input = page.getByLabel("Post link");
@@ -1102,6 +1106,11 @@ test("HTTP XHS shares show precise errors and translate only the chosen recipe",
   await expect(page.getByRole("button", { name: /鸡汤/ })).toBeVisible();
   await click("Change link");
   await click("Import recipe");
+  await expect(page.getByRole("button", { name: /鸡汤/ })).toBeVisible();
+  await expect(page.getByText("Draft saved on this device")).toBeVisible();
+  const fetched = imports();
+  await page.reload();
+  await page.getByRole("button", { name: /Post link.*Resume/ }).click();
   await page.getByRole("button", { name: /迷你面包/ }).click();
   await expect(page.getByLabel("Recipe name")).toHaveValue("迷你面包");
   await expect(page.getByLabel("Minutes", { exact: true })).toHaveValue("");
@@ -1113,6 +1122,8 @@ test("HTTP XHS shares show precise errors and translate only the chosen recipe",
   await expect(page.locator(".translation-line textarea").first()).toHaveValue(
     "Mini bread",
   );
+  expect(imports()).toBe(fetched);
+  expect(translations()).toBe(1);
 });
 
 test("link estimates are editable and overnight prep survives sync", async ({
@@ -1120,13 +1131,13 @@ test("link estimates are editable and overnight prep survives sync", async ({
   context,
 }) => {
   const { click, book } = await paired(page, context);
-  const openDraft = async () => {
+  const openDraft = async (again = false) => {
     await click("Add recipe");
     await click("Link");
     await page
       .getByLabel("Post link")
       .fill("https://www.instagram.com/reel/Cutlets/");
-    await click("Import recipe");
+    await click(again ? "Import anyway" : "Import recipe");
     await expect(page.getByLabel("Minutes", { exact: true })).toHaveValue("30");
     await expect(page.getByLabel("Servings", { exact: true })).toHaveValue("8");
     await expect(page.getByText(/Estimated 8 servings/)).toBeVisible();
@@ -1143,7 +1154,7 @@ test("link estimates are editable and overnight prep survives sync", async ({
     page.getByText("About 30 min + overnight", { exact: true }),
   ).toBeVisible();
   await click("Close");
-  await openDraft();
+  await openDraft(true);
   await page.getByLabel("Minutes", { exact: true }).fill("40");
   await page.getByLabel("Servings", { exact: true }).fill("6");
   await expect(
@@ -1160,4 +1171,110 @@ test("link estimates are editable and overnight prep survives sync", async ({
   const saved = book().recipes.find((r: any) => r.title === "Cutlets for six");
   expect(saved.servings).toBe(6);
   expect(saved.estimatedMinutes).toBeUndefined();
+});
+
+test("recovered XHS links and translated drafts skip repeat requests, duplicate links can open the saved recipe", async ({
+  page,
+  context,
+}) => {
+  const { click, book, imports, translations } = await paired(page, context);
+  const resume = async () => {
+    await expect(page.locator(".draft-status")).toContainText(
+      /Draft (saved|resumed) on this device/,
+    );
+    await page.reload();
+    await page
+      .getByRole("region", { name: "Recipe drafts" })
+      .getByRole("button")
+      .click();
+  };
+  await click("Add recipe");
+  await click("Link");
+  const link = "复制链接 http://xhslink.com/o/Example 查看";
+  await page.getByLabel("Post link").fill(link);
+  await resume();
+  await expect(page.getByLabel("Post link")).toHaveValue(link);
+  expect(imports()).toBe(0);
+  await click("Import recipe");
+  await expect(page.getByLabel("English title")).toHaveValue("Mini bread");
+  const photo = await page.getByAltText("Recipe preview").getAttribute("src");
+  await page.getByLabel("English title").fill("Mini loaf");
+  await page.getByLabel("Pieces per batch").fill("8");
+  await resume();
+  await expect(page.getByLabel("English title")).toHaveValue("Mini loaf");
+  await expect(page.getByAltText("Recipe preview")).toHaveAttribute(
+    "src",
+    photo!,
+  );
+  await expect(page.getByLabel("Pieces per batch")).toHaveValue("8");
+  expect([imports(), translations(), book().recipes.length]).toEqual([1, 1, 0]);
+  await click("Save recipe");
+  await expect.poll(() => book().recipes[0]?.yieldPieces).toBe(8);
+  await click("Add recipe");
+  await click("Link");
+  await page
+    .getByLabel("Post link")
+    .fill("复制链接 https://xhslink.com/o/Example/?share=track 查看");
+  await expect(page.getByLabel("Possible duplicate")).toContainText(
+    "Mini loaf",
+  );
+  await click("Open saved recipe");
+  await expect(page.getByRole("heading", { name: "Mini loaf" })).toBeVisible();
+  await click("Close");
+  await expect(page.locator(".draft-shelf")).toHaveCount(0);
+  expect([imports(), translations(), book().recipes.length]).toEqual([1, 1, 1]);
+  await click("Add recipe");
+  await click("Link");
+  await page.getByLabel("Post link").fill("https://xhslink.com/o/OtherShare");
+  await click("Import recipe");
+  await expect(page.getByLabel("Possible duplicate")).toContainText("迷你面包");
+  expect([imports(), translations()]).toEqual([2, 1]);
+  await click("Review anyway");
+  await expect(page.getByLabel("English title")).toHaveValue("Mini bread");
+  await click("Save recipe");
+  await expect.poll(() => book().recipes.length).toBe(2);
+  expect(book().recipes[1].english.title).toBe("Mini loaf");
+  expect([imports(), translations()]).toEqual([2, 2]);
+});
+
+test("a resumed English draft cannot overwrite a newer translation from another device", async ({
+  page,
+  context,
+}) => {
+  const { click, otherDevice, book, translations } = await paired(
+    page,
+    context,
+  );
+  await click("Add recipe");
+  await click("Link");
+  await page.getByLabel("Post link").fill("https://xhslink.com/o/Example");
+  await click("Import recipe");
+  await expect(page.getByLabel("English title")).toHaveValue("Mini bread");
+  await click("Save recipe");
+  await expect.poll(() => book().recipes.length).toBe(1);
+  await page.locator("article .card").first().click();
+  await click("Edit English");
+  await page.getByLabel("English title").fill("My little loaf");
+  await expect(page.getByText("Draft saved on this device")).toBeVisible();
+  await click("Back");
+  await click("Close");
+  otherDevice((b) => (b.recipes[0].english.title = "Other translation"));
+  await page.reload();
+  await expect(page.locator("article").first()).toContainText(
+    "Other translation",
+  );
+  await page.getByRole("button", { name: /English draft.*Resume/ }).click();
+  await expect(page.getByLabel("English title")).toHaveValue("My little loaf");
+  await click("Save English");
+  await expect(page.getByRole("alert")).toContainText("changed");
+  expect(book().recipes[0].english.title).toBe("Other translation");
+  await click("Save a separate copy");
+  await expect.poll(() => book().recipes.length).toBe(2);
+  expect(book().recipes.map((r: any) => r.english.title)).toEqual([
+    "My little loaf",
+    "Other translation",
+  ]);
+  expect(translations()).toBe(1);
+  await click("Close");
+  await expect(page.locator(".draft-shelf")).toHaveCount(0);
 });

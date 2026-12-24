@@ -1,0 +1,70 @@
+.draft-shelf {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+.draft-shelf button {
+  background: var(--light);
+  color: var(--green);
+  border-radius: 14px;
+  padding: 12px 14px;
+  text-align: left;
+  font-size: 14px;
+}
+.draft-shelf button:hover {
+  background: #deebdf;
+}
+.draft-shelf span {
+  flex: 1;
+  min-width: 0;
+}
+.draft-shelf strong {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  margin-top: 2px;
+  font-size: 16px;
+}
+.draft-shelf small {
+  font-size: 13px;
+  font-weight: 500;
+}
+.draft-status,
+.duplicate-notice div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  flex-wrap: wrap;
+}
+.draft-status {
+  color: var(--muted);
+  margin: 8px 0;
+  font-size: 13px;
+}
+.draft-status button,
+.duplicate-notice div button {
+  min-height: 40px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.duplicate-notice {
+  margin: 16px 0;
+  padding: 16px;
+  background: #fff6e5;
+  color: #69460e;
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+.duplicate-notice div {
+  margin-top: 6px;
+  font-size: 14px;
+}
+.duplicate-notice div button {
+  color: var(--green);
+}
+.duplicate-notice .secondary.full {
+  margin-top: 8px;
+  background: white;
+}

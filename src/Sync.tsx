@@ -13,6 +13,7 @@ import { Dialog } from "./panels";
 import { Backup } from "./Backup";
 import { AuthorSettings } from "./Author";
 import { AppUpdate } from "./AppUpdate";
+import { useDraftSnapshot } from "./drafts";
 import type { Pairing } from "./Pairing";
 import { validBook, sizeOf, maxBytes } from "./cookbook";
 import { snapshot, saveBook } from "./storage";
@@ -41,7 +42,6 @@ type Review = { remote: Snapshot; local: Book; conflicts: Conflict[] };
 export function Sync({
   book,
   saving,
-  hasDrafts,
   saveFailed,
   apply,
   history,
@@ -51,7 +51,6 @@ export function Sync({
 }: {
   book: Book;
   saving: boolean;
-  hasDrafts: boolean;
   saveFailed: boolean;
   apply: (b: Book) => void;
   history: string | null;
@@ -59,6 +58,7 @@ export function Sync({
   onPair: (pairing: Pairing) => void;
   notify: (text: string) => void;
 }) {
+  const drafts = useDraftSnapshot();
   const [open, setOpen] = useState(false);
   const [device, setDevice] = useState<Connection>();
   const [busy, setBusy] = useState(false);
@@ -496,8 +496,8 @@ export function Sync({
             <Backup book={book} restore={apply} busy={busy || !!conflict} />
             <AppUpdate
               blocked={
-                hasDrafts
-                  ? "Save or discard your recipe draft before reloading."
+                drafts.pending.size || drafts.errors.size
+                  ? "Wait for your draft to save or check device storage before reloading."
                   : saveFailed
                     ? "Back up your cookbook and fix the save error before reloading."
                     : conflict

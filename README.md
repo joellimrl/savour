@@ -6,7 +6,7 @@ A personal cookbook for iPhone, Android and desktop browsers. Open the [live coo
 
 ## Check for app updates
 
-Open the cloud button beside **Add recipe** and scroll to the bottom of **Cookbook sync**. Savour shows the app version and build number there. Select **Check for updates** while online. If a new build is ready, save any drafts and choose **Reload to update**. Updating keeps this browser paired. **Sync now** refreshes cookbook data separately.
+Open the cloud button beside **Add recipe** and scroll to the bottom of **Cookbook sync**. Savour shows the app version and build number there. Select **Check for updates** while online. If a new build is ready, wait for local saves to finish and choose **Reload to update**. Updating keeps this browser paired and preserves local drafts. **Sync now** refreshes cookbook data separately.
 
 If the version is missing, finish your edits and close and reopen Savour while online. The older app updates in the background and may need a second reload. Keep the site's storage intact.
 
@@ -34,9 +34,19 @@ Choose **Deleted** to find removed recipes. Open an entry to preview the saved p
 
 History begins with the next synced recipe change. The first edit preserves the previous recipe. There is no record of earlier activity. The shared log holds up to 500 entries and 8 MiB of recipe snapshots, with up to ten previous versions per recipe. Deleted recipes are available for up to 30 days. Older previews can expire sooner when the limits are reached. Export a cookbook backup for longer storage. The export contains the current cookbook only.
 
+## Recover a draft
+
+Wait for **Draft saved on this device** before closing Savour. On **My recipes**, choose **Resume** to pick up where you left off. **Add recipe** reopens the current new recipe. Each saved recipe can also have its own unfinished recipe edit and English edit. Closing the editor keeps your work. Choose **Discard draft → Discard** to remove it.
+
+Drafts live in this browser or installed app. They can include the pasted text or share link, imported caption, prepared photo, author, measurements and English corrections. Only saved recipes enter cookbook sync, history and backups. Clearing site data removes drafts. If Savour warns that a draft is only in this tab, keep the tab open and check storage or other tabs.
+
+Resuming never sends the post or translation request again. Retry an interrupted import or fill missing English when ready. If another device edited or deleted the recipe, Savour preserves independent changes and offers **Save a separate copy** for conflicts.
+
 ## Import a public post
 
 On a paired device, choose **Add recipe → Link** and paste an Instagram post or Reel, a Xiaohongshu (Rednote) link, or a share message containing one link. If the device was paired before imports were available, sync your changes first, then disconnect and pair with a fresh setup key.
+
+Savour checks known post links before fetching, ignoring tracking parameters. Different short links may need a lookup. A matching title, ingredient list and steps in either saved language also trigger a warning. **Open saved recipe** takes you to the existing copy. Choose **Import anyway** or **Review anyway** for another dish from that post. When entering a matching recipe by hand, choose **Keep both** before saving a separate copy.
 
 For link import Savour sends the link to the sync service. The importer reads the public caption and tries to fetch the post's preview image. When ingredients or directions are missing, it can also read on-screen text from up to the first two minutes of a public MP4 (32 MiB maximum). This can take about a minute. Private posts, login prompts and videos without accessible text may produce a partial draft or no recipe.
 
@@ -52,11 +62,11 @@ Use the button next to Sort to switch between the photo grid and a compact list 
 
 **Add recipe → Paste text** recognises Ingredients / Steps, 食材 / 做法 and 材料 / 步驟. With **Translate Chinese during import** checked, paste and link imports request English before review. Uncheck it to import the original alone. You can also open a saved recipe and choose **Add English**.
 
-Online translation is included with cookbook access on paired devices. Open the cloud icon and choose **Sync now** to refresh availability. Existing keys work without re-pairing. If you already imported a draft, close the editor and reopen **Add recipe** in the same tab after syncing. Choose **Translate with Azure** to fill missing English while preserving edits. Save the original before reloading the app.
+Online translation is included with cookbook access on paired devices. Open the cloud icon and choose **Sync now** to refresh availability. Existing keys work without re-pairing. If you already imported a draft, reopen **Add recipe** on the same device after syncing. Choose **Translate with Azure** to fill missing English while preserving edits.
 
 - A paired, authorised browser with Azure enabled sends only unique Chinese title, ingredient and step lines through the sync service for translation. The service checks the Global Translator F0 account before each batch. A failed check or exhausted quota stops online translation. There is no paid fallback.
 - Without that connection, a supported browser can translate on device and may download a language pack. A small offline glossary can fill common phrases when neither service is available.
-- Review the English beside each original. Check units, times, temperatures and wording. Fill missing lines or turn off **Save English alongside the original**. Closing the panel keeps the working draft in this tab until a reload. A new import replaces the current draft.
+- Review the English beside each original. Check units, times, temperatures and wording. Fill missing lines or turn off **Save English alongside the original**. Savour asks before another import replaces unfinished recipe details.
 - Change quantities in the original. Recognised numeric edits carry over to English. Reworded lines require review, and filling missing lines preserves your edits. The recipe stores the two texts with shared servings, yield and minutes. Switch languages while cooking without losing your step. Search works in both languages. Viewing saved recipes and shopping never calls a translator.
 
 ## Shopping list

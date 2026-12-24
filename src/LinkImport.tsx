@@ -4,6 +4,8 @@ import { reviewPost } from "./bilingual";
 import type { ImportDraft } from "./importEstimates";
 import { importRecipe, SyncError, type ImportedRecipe } from "./device";
 import { isPaired, PairingContext } from "./Pairing";
+import { duplicates, fromPost } from "./duplicates";
+import type { Recipe } from "./model";
 
 export function PostLink({ source }: { source?: string }) {
   if (
@@ -25,26 +27,90 @@ export function PostLink({ source }: { source?: string }) {
   );
 }
 
+export function DuplicateNotice({
+  matches,
+  openExisting,
+  proceed,
+  label,
+}: {
+  matches: Recipe[];
+  openExisting: (recipe: Recipe) => void;
+  proceed: () => void;
+  label: string;
+}) {
+  return (
+    <section
+      className="duplicate-notice"
+      id="duplicate-notice"
+      tabIndex={-1}
+      aria-label="Possible duplicate"
+    >
+      <strong>Already in your cookbook?</strong>
+      {matches.map((item) => (
+        <div key={item.id}>
+          <span>
+            {item.title}
+            {item.english && <> · {item.english.title}</>}
+          </span>
+          <button
+            type="button"
+            aria-label={
+              matches.length > 1
+                ? "Open saved recipe “" + item.title + "”"
+                : undefined
+            }
+            onClick={() => openExisting(item)}
+          >
+            Open saved recipe
+          </button>
+        </div>
+      ))}
+      <button type="button" className="secondary full" onClick={proceed}>
+        {label}
+      </button>
+    </section>
+  );
+}
+
 export function LinkImport({
   review,
+  recipes,
+  link,
+  setLink,
+  multiple,
+  setMultiple,
+  openExisting,
 }: {
-  review: (post: ImportedRecipe) => void;
+  review: (post: ImportedRecipe, approved: string[]) => void;
+  recipes: Recipe[];
+  link: string;
+  setLink: (text: string) => void;
+  multiple?: ImportedRecipe;
+  setMultiple: (post?: ImportedRecipe) => void;
+  openExisting: (r: Recipe) => void;
 }) {
   const pairing = useContext(PairingContext);
   const paired = isPaired(pairing);
-  const [link, setLink] = useState("");
   const [error, setError] = useState("");
-  const [multiple, setMultiple] = useState<ImportedRecipe>();
+  const [accepted, setAccepted] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
+  const urls = link.match(/https?:\/\/[^\s<>"'，。！？【】]+/gi);
+  const url = urls?.[0]?.replace(
+    /^http:(?=\/\/(?:www\.)?xhslink\.(?:com|cn)\/)/i,
+    "https:",
+  );
+  const known = urls?.length === 1 ? fromPost(recipes, url) : [];
+  const [candidate, setCandidate] = useState<ImportedRecipe>();
+  function offer(post: ImportedRecipe, allowed: string[]) {
+    const parsed = reviewPost(post);
+    const matches = duplicates(recipes, parsed, parsed.source);
+    if (matches.some((r) => !allowed.includes(r.id))) setCandidate(parsed);
+    else review(parsed, allowed);
+  }
   async function submit() {
     if (!paired || pending.current) return;
-    const urls = link.match(/https?:\/\/[^\s<>"'，。！？【】]+/gi);
-    const url = urls?.[0]?.replace(
-      /^http:(?=\/\/(?:www\.)?xhslink\.(?:com|cn)\/)/i,
-      "https:",
-    );
     if (
       !url ||
       urls?.length !== 1 ||
@@ -62,8 +128,10 @@ export function LinkImport({
     try {
       const post = await importRecipe(url, controller.signal);
       if (controller.signal.aborted) return;
+      const approved = known.map((r) => r.id);
+      setAccepted(approved);
       if (post.choices && post.choices.length > 1) setMultiple(post);
-      else review(reviewPost(post));
+      else offer(post, approved);
     } catch (e) {
       if (!controller.signal.aborted)
         setError(
@@ -76,6 +144,31 @@ export function LinkImport({
       pending.current = null;
     }
   }
+  if (candidate) {
+    const matches = duplicates(recipes, candidate, candidate.source);
+    return (
+      <>
+        <DuplicateNotice
+          matches={matches}
+          openExisting={openExisting}
+          label="Review anyway"
+          proceed={() =>
+            review(
+              candidate,
+              matches.map((r) => r.id),
+            )
+          }
+        />
+        <button
+          type="button"
+          className="secondary full"
+          onClick={() => setCandidate(undefined)}
+        >
+          {multiple ? "Back to recipes" : "Change link"}
+        </button>
+      </>
+    );
+  }
   if (multiple?.choices) {
     return (
       <section className="recipe-options" aria-label="Choose a recipe">
@@ -86,12 +179,13 @@ export function LinkImport({
             type="button"
             autoFocus={i === 0}
             onClick={() =>
-              review(
-                reviewPost({
+              offer(
+                {
                   ...option,
                   source: multiple.source,
                   thumbnail: multiple.thumbnail,
-                }),
+                },
+                accepted,
               )
             }
           >
@@ -115,7 +209,7 @@ export function LinkImport({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        void submit();
+        if (!known.length) void submit();
       }}
     >
       <p>
@@ -149,23 +243,32 @@ export function LinkImport({
               }}
             />
           </label>
-          <button
-            type="submit"
-            disabled={busy || !link.trim()}
-            className="primary full"
-          >
-            {busy ? (
-              <>
-                <LoaderCircle className="reading-post" />
-                Reading post…
-              </>
-            ) : (
-              <>
-                <Link2 />
-                Import recipe
-              </>
-            )}
-          </button>
+          {known.length > 0 && !busy ? (
+            <DuplicateNotice
+              matches={known}
+              openExisting={openExisting}
+              label="Import anyway"
+              proceed={() => void submit()}
+            />
+          ) : (
+            <button
+              type="submit"
+              disabled={busy || !link.trim()}
+              className="primary full"
+            >
+              {busy ? (
+                <>
+                  <LoaderCircle className="reading-post" />
+                  Reading post…
+                </>
+              ) : (
+                <>
+                  <Link2 />
+                  Import recipe
+                </>
+              )}
+            </button>
+          )}
           {busy && (
             <p role="status">
               Checking the caption and video text. This can take up to a minute.

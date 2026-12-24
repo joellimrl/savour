@@ -1,6 +1,9 @@
 import { tokens, countName } from "./quantities.js";
 export const categories = ["Breakfast", "Lunch", "Dinner", "Dessert"] as const;
 export type Category = (typeof categories)[number];
+// Also works in a local HTTP preview, where randomUUID is unavailable.
+export const localId = () =>
+  "local-" + crypto.getRandomValues(new Uint32Array(4)).join("-");
 export type RecipeText = {
   title: string;
   ingredients: string[];

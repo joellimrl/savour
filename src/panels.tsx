@@ -4,21 +4,26 @@ import { validAuthor } from "./cookbook";
 import { useRecipePhoto } from "./RecipePhoto";
 import { checkEnglish, han, guessScript } from "./bilingual";
 import { EnglishEditor, useEnglish } from "./EnglishEditor";
-import { LinkImport, ImportReview, PostLink } from "./LinkImport";
+import {
+  LinkImport,
+  ImportReview,
+  PostLink,
+  DuplicateNotice,
+} from "./LinkImport";
+import {
+  DraftStatus,
+  editKey,
+  useAutosave,
+  type WorkInProgress,
+} from "./drafts";
+import { duplicates } from "./duplicates";
 import type { ImportedRecipe } from "./device";
 import {
   estimateImport,
   recipeTime,
   type ImportDraft,
 } from "./importEstimates";
-import {
-  useRef,
-  useEffect,
-  useState,
-  useImperativeHandle,
-  type Ref,
-  type ReactNode,
-} from "react";
+import { useRef, useEffect, useState, type ReactNode } from "react";
 import {
   X,
   Plus,
@@ -39,6 +44,7 @@ import {
   parseRecipe,
   scale,
   localDay,
+  localId,
   type Meal,
   type Recipe,
   type RecipeText,
@@ -84,12 +90,13 @@ export function Dialog({
   );
 }
 type Actions = {
+  translate?: boolean;
   history?: () => void;
   stale: boolean;
   recipe: Recipe;
   english: boolean;
   chooseLanguage: (english: boolean) => void;
-  saveEnglish: (text: RecipeText) => string;
+  saveEnglish: (base: Recipe, text: RecipeText, copy?: boolean) => string;
   initial: number;
   plan: (meal: Meal) => void;
   shop: (recipe: Recipe, n: number) => void;
@@ -97,6 +104,7 @@ type Actions = {
   remove: () => void;
 };
 export function Detail({
+  translate,
   history,
   stale,
   recipe: original,
@@ -111,7 +119,7 @@ export function Detail({
 }: Actions) {
   const [n, setN] = useState(initial),
     [step, setStep] = useState(-1),
-    [mode, setMode] = useState("view");
+    [mode, setMode] = useState(translate ? "translate" : "view");
   const usable = original.english && checkEnglish(original, original.english);
   const r =
     english && usable && original.english
@@ -372,35 +380,28 @@ export function Detail({
     </>
   );
 }
-export type WorkInProgress = {
-  post: ImportDraft | null;
-  author: string;
-  rememberName: boolean;
-  draft: { title: string; ingredients: string; steps: string };
-  english: RecipeText;
-  includeEnglish: boolean;
-  photo?: string;
-  minutes: string;
-  servings: string;
-  pieces: string;
-  category: string;
-};
 export function Editor({
-  ref,
+  recipes,
+  openExisting,
   resume,
   discard,
   recipe: r,
   save,
 }: {
-  ref: Ref<() => WorkInProgress | undefined>;
+  recipes: Recipe[];
+  openExisting: (recipe: Recipe, clearLink: boolean) => void;
   resume?: WorkInProgress;
   discard: () => void;
   recipe: Recipe | null;
   save: (r: Recipe, copy?: boolean) => string;
 }) {
-  const [mode, setMode] = useState<"write" | "paste" | "link">("write"),
+  const [mode, setMode] = useState<WorkInProgress["mode"]>(
+      resume?.mode ?? "write",
+    ),
     [post, setPost] = useState<ImportDraft | null>(resume?.post ?? null),
-    [text, setText] = useState(""),
+    [text, setText] = useState(resume?.text ?? ""),
+    [link, setLink] = useState(resume?.link ?? ""),
+    [multiple, setMultiple] = useState(resume?.multiple),
     [error, setError] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const [preferred] = useState(defaultAuthor);
@@ -423,17 +424,27 @@ export function Editor({
     ingredients: lines(draft.ingredients),
     steps: lines(draft.steps),
   };
-  const en = useEnglish(sourceText, r, resume?.english);
+  const en = useEnglish(sourceText, r, resume?.english, resume);
   const photo = useRecipePhoto(resume ? resume.photo : r?.photo);
   const [includeEnglish, setIncludeEnglish] = useState(
     resume?.includeEnglish ?? !!r?.english,
   );
   const [reviewEnglish, setReviewEnglish] = useState(!!resume);
   const [importNumber, setImportNumber] = useState(0);
+  const [acknowledged, setAcknowledged] = useState<string[]>([]);
+  const matches = r
+    ? []
+    : duplicates(recipes, sourceText, post?.source).filter(
+        (item) => !acknowledged.includes(item.id),
+      );
+  const pasted = mode === "paste" && text.trim() ? parseRecipe(text) : null;
+  const pastedMatches = pasted ? duplicates(recipes, pasted) : [];
   const defaults = importNumber ? undefined : resume;
   const [changes, setChanges] = useState<{
     minutes?: string;
     servings?: string;
+    pieces?: string;
+    category?: string;
   }>({});
   const timeHint =
     post &&
@@ -445,30 +456,65 @@ export function Editor({
     (changes.servings ?? defaults?.servings ?? String(post.servings)) ===
       String(post.servings) &&
     post.servingHint;
-  useImperativeHandle(ref, () => () => {
-    if (
-      !form.current ||
-      !(post || draft.title || draft.ingredients || draft.steps || photo.photo)
-    )
-      return;
-    const data = new FormData(form.current);
+  const hasFields = !!(
+    post ||
+    draft.title ||
+    draft.ingredients ||
+    draft.steps ||
+    (changes.minutes ?? defaults?.minutes ?? "20") !== "20" ||
+    (changes.servings ?? defaults?.servings ?? "2") !== "2" ||
+    (changes.category ?? defaults?.category ?? "Dinner") !== "Dinner"
+  );
+  const hasRecipe = hasFields || !!photo.photo;
+  const [replacement, setReplacement] = useState<{
+    imported?: ImportedRecipe;
+    approved: string[];
+  }>();
+  useAutosave(() => {
+    const data = new FormData(form.current!);
     const field = (key: string) => String(data.get(key) ?? "");
+    if (!r && !hasRecipe && !text && !link && !multiple && author === preferred)
+      return;
     return {
-      post,
-      author,
-      rememberName,
-      draft,
-      english: en.english,
-      includeEnglish,
-      photo: photo.photo,
-      minutes: field("minutes"),
-      servings: field("servings"),
-      category: field("category"),
-      pieces: field("pieces"),
+      kind: "recipe",
+      original: r,
+      form: {
+        mode,
+        text,
+        link,
+        multiple,
+        auto: en.auto,
+        script: en.manualScript,
+        post,
+        author,
+        rememberName,
+        draft,
+        english: en.english,
+        includeEnglish,
+        photo: photo.photo,
+        minutes: field("minutes"),
+        servings: field("servings"),
+        category: field("category"),
+        pieces: field("pieces"),
+      },
     };
   });
-  function review(imported?: ImportedRecipe) {
+  function review(imported?: ImportedRecipe, approved: string[] = []) {
+    if (hasFields) {
+      setReplacement({ imported, approved });
+      return;
+    }
+    applyImport(imported, approved);
+  }
+  function applyImport(
+    imported: ImportedRecipe | undefined,
+    approved: string[],
+  ) {
+    setReplacement(undefined);
     const parsed = imported ?? parseRecipe(text);
+    setAcknowledged(approved);
+    setMultiple(undefined);
+    setLink("");
     setImportNumber((n) => n + 1);
     const input = {
       title: parsed.title,
@@ -497,67 +543,119 @@ export function Editor({
   return (
     <div className="pad">
       <h2 id="panel-title">{r ? "Edit recipe" : "Add recipe"}</h2>
-      {defaults && (
-        <div className="row review-count">
-          Draft resumed on this tab
-          <button type="button" onClick={discard}>
-            Discard draft
-          </button>
+      <DraftStatus slot={editKey(r)} resumed={!!defaults} discard={discard} />
+      {replacement ? (
+        <div className="import-note">
+          <strong>Replace this draft?</strong>
+          <p>
+            Importing will replace the recipe details and English edits in your
+            current draft.
+          </p>
+          <div className="actions">
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setReplacement(undefined);
+                setMode("write");
+              }}
+            >
+              Keep editing
+            </button>
+            <button
+              type="button"
+              className="primary"
+              onClick={() =>
+                applyImport(replacement.imported, replacement.approved)
+              }
+            >
+              Replace draft
+            </button>
+          </div>
         </div>
-      )}
-      {!r && (
-        <div className="actions modes">
-          <button
-            className="secondary"
-            aria-pressed={mode === "write"}
-            onClick={() => setMode("write")}
-          >
-            Write recipe
-          </button>
-          <button
-            className="secondary"
-            aria-pressed={mode === "paste"}
-            onClick={() => setMode("paste")}
-          >
-            Paste text
-          </button>
-          <button
-            className="secondary"
-            aria-pressed={mode === "link"}
-            onClick={() => setMode("link")}
-          >
-            Link
-          </button>
-        </div>
-      )}
-      {mode !== "write" && en.preference}
-      {mode === "link" && <LinkImport review={review} />}
-      {mode === "paste" ? (
+      ) : (
         <>
-          <label>
-            Recipe text
-            <textarea
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              rows={9}
-              placeholder={
-                "Tomato toast\nIngredients\n1 slice of bread\n1 tomato\nSteps\nToast the bread.\nTop with sliced tomato."
+          {!r && (
+            <div className="actions modes">
+              <button
+                className="secondary"
+                aria-pressed={mode === "write"}
+                onClick={() => setMode("write")}
+              >
+                Write recipe
+              </button>
+              <button
+                className="secondary"
+                aria-pressed={mode === "paste"}
+                onClick={() => setMode("paste")}
+              >
+                Paste text
+              </button>
+              <button
+                className="secondary"
+                aria-pressed={mode === "link"}
+                onClick={() => setMode("link")}
+              >
+                Link
+              </button>
+            </div>
+          )}
+          {mode !== "write" && en.preference}
+          {mode === "link" && (
+            <LinkImport
+              review={review}
+              recipes={recipes}
+              link={link}
+              setLink={setLink}
+              multiple={multiple}
+              setMultiple={setMultiple}
+              openExisting={(item) =>
+                openExisting(item, !hasRecipe && !text && author === preferred)
               }
             />
-          </label>
-          <p>
-            Start with the title. Use Ingredients / Steps or 食材 / 做法, with
-            one item per line.
-          </p>
-          <button
-            className="primary full"
-            onClick={() => review()}
-            disabled={!text.trim()}
-          >
-            Review recipe
-          </button>
+          )}
+          {mode === "paste" ? (
+            <>
+              <label>
+                Recipe text
+                <textarea
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  rows={9}
+                  placeholder={
+                    "Tomato toast\nIngredients\n1 slice of bread\n1 tomato\nSteps\nToast the bread.\nTop with sliced tomato."
+                  }
+                />
+              </label>
+              <p>
+                Start with the title. Use Ingredients / Steps or 食材 / 做法,
+                with one item per line.
+              </p>
+              {pastedMatches.length ? (
+                <DuplicateNotice
+                  matches={pastedMatches}
+                  openExisting={(item) => openExisting(item, false)}
+                  label="Review anyway"
+                  proceed={() =>
+                    review(
+                      undefined,
+                      pastedMatches.map((r) => r.id),
+                    )
+                  }
+                />
+              ) : (
+                <button
+                  className="primary full"
+                  onClick={() => review()}
+                  disabled={!text.trim()}
+                >
+                  Review recipe
+                </button>
+              )}
+            </>
+          ) : null}
         </>
-      ) : null}
+      )}
       <form
         ref={form}
         key={importNumber}
@@ -568,6 +666,10 @@ export function Editor({
             e.currentTarget,
             (e.nativeEvent as SubmitEvent).submitter,
           );
+          if (matches.length) {
+            document.getElementById("duplicate-notice")?.focus();
+            return;
+          }
           const ingredients = lines(draft.ingredients),
             steps = lines(draft.steps);
           if (!draft.title.trim() || !ingredients.length || !steps.length) {
@@ -620,7 +722,7 @@ export function Editor({
               category: data.get("category") as Category,
               servings: Number(data.get("servings")),
               minutes: Number(data.get("minutes")),
-              id: r?.id ?? "local-" + Date.now(),
+              id: r?.id ?? localId(),
             },
             data.has("copy"),
           );
@@ -664,6 +766,9 @@ export function Editor({
             Category
             <select
               name="category"
+              onChange={(e) =>
+                setChanges({ ...changes, category: e.target.value })
+              }
               defaultValue={defaults?.category ?? r?.category ?? "Dinner"}
             >
               {categories.map((c) => (
@@ -722,6 +827,9 @@ export function Editor({
               min="1"
               max="100"
               name="pieces"
+              onChange={(e) =>
+                setChanges({ ...changes, pieces: e.target.value })
+              }
               defaultValue={
                 defaults?.pieces ??
                 r?.yieldPieces ??
@@ -791,9 +899,20 @@ export function Editor({
             Save a separate copy
           </button>
         )}
-        <button disabled={en.busy || photo.busy} className="primary full">
-          {en.busy ? "Translating…" : "Save recipe"}
-        </button>
+        {mode === "write" && matches.length ? (
+          <DuplicateNotice
+            matches={matches}
+            openExisting={(item) => openExisting(item, false)}
+            label="Keep both"
+            proceed={() =>
+              setAcknowledged([...acknowledged, ...matches.map((r) => r.id)])
+            }
+          />
+        ) : (
+          <button disabled={en.busy || photo.busy} className="primary full">
+            {en.busy ? "Translating…" : "Save recipe"}
+          </button>
+        )}
       </form>
     </div>
   );
